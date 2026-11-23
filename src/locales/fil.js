@@ -665,7 +665,9 @@ export const text = {
   " + participation": " + pakikilahok",
   "Fair ranked rewards": "Patas na ranked rewards",
 
-  "Week 0 · confirmed reward transactions": "Linggo 0 · kumpirmadong transaksyon ng mga premyo",
+  "Participation reward": "Premyo sa pakikilahok",
+  "House fee": "Bayad sa house",
+  "First-place bonus": "Bonus sa unang puwesto",
   "View transaction": "Tingnan ang transaksyon",
   "Upgrades": "Mga Upgrade",
   "Your main menu, organised": "Mas maayos na pangunahing menu",
@@ -2173,6 +2175,8 @@ export const text = {
 };
 
 export const patterns = [
+  ["Week {0} · confirmed reward transactions", "Linggo {0} · kumpirmadong transaksyon ng mga premyo"],
+  ["Placement #{0}", "Puwesto #{0}"],
   ["{1} · {2} for {3} seconds. Health restored.", "{1} · {2} sa loob ng {3} segundo. Naibalik ang kalusugan."],
   ["Damage per tick: {1}", "Pinsala bawat pulso: {1}"],
   ["Tick interval: {1} s", "Pagitan ng mga pulso: {1} s"],

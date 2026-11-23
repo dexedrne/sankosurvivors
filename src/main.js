@@ -17,6 +17,7 @@ import { groundHash } from './ground-pack.js';
 import { VARIANTS, TRIAL_BOSSES, BOSS_KIT, RAID_DURATION, WISE_OLD_MAN } from './game-modes.js';
 import { RunRecorder, RANKED, pauseRemaining, rankedPoints, kpm, kpmMicro, kpmWeek, prizePlaces as racePlaces, placeable, raceForWeek, entryRacesOf, rankedMerchantFor } from './ranked.js';
 import { rankedStep, rankedChoice, rankedShop, resumeRankedAsync } from './ranked-play.js';
+import { RANKED_RECEIPTS } from './ranked-receipts.js';
 import { clockPolicy } from './ranked-clock.js';
 import { RankedClock } from './ranked-clock-client.js';
 import { itemInspection } from './item-inspection.js';
@@ -1246,17 +1247,14 @@ function casualBoardRows(rows, endless) {
   const myName = load('sq-name', ''); // your own runs stand out
   return rows.length ? `<table class="lbtable"><tr><th>#</th><th>Name</th><th class="opt">Adventurer</th><th>Time</th><th class="opt">Level</th><th>Slain</th></tr>${rows.map((x, i) => `<tr class="${x.won ? 'won' : ''}${myName && x.name === myName ? ' me' : ''}"><td>${i + 1}</td><td><span translate="no">${esc(x.name)}</span>${x.holder ? ' <span class="dmtb">DMT</span>' : ''}${x.hard ? ' <em>hard</em>' : ''}</td><td class="opt">${esc(ADV_NAME(x.adv))}</td><td>${fmtT(x.t)}${x.won ? ' ✔' : ''}</td><td class="opt">${x.level}</td><td>${x.kills}</td></tr>`).join('')}</table>` : (endless ? '<p class="dim">No endless runs on this map yet. Clear the map, then tick Endless on the title screen and see how long you last.</p>' : '<p class="dim">No runs on this map yet. Be the first.</p>');
 }
-// Immutable week-0 receipts, independently checked against the finalized DMT transfers.
 function rewardTransactions() {
-  const paid = [
-    ['ArkRide', '20.7', '0xe88ddc1b2197b812337e5c088e83db7566fc33e016e983a0a6b36b4e4565b28d'],
-    ['michaelsankson', '12.9375', '0x96a43beee6771909d6b4b0dd62582284d302dbc6639e98678e71cb5710c02bfc'],
-    ['c3nt3no', '7.7625', '0x6b81995683682e9aa82c06d5e56210d88ca3bab21e0e7fec6c2d94d3566cfba0'],
-    ['The Merchant', '6.21', '0xb9c0494c3a34277e8ba985af63bce9903aa405f451647085c6b11418909eb1b1'],
-    ['FUZZY', '4.14', '0xaf14bf819f32a711451db8085e56e8802a3631b78fe425af7427bd6be71dd319'],
-    ['House', '5.75', '0x2d9e8600183ed29d0b6eea736649d658a061c1002d743ae15c054cd6c816759c'],
-  ];
-  return `<details class="rewardreceipts"><summary>Week 0 · confirmed reward transactions</summary><ul>${paid.map(([name, amount, tx]) => `<li><span translate="no">${name}</span> · ${amount} DMT · <a href="https://arbiscan.io/tx/${tx}" target="_blank" rel="noopener">View transaction</a></li>`).join('')}</ul></details>`;
+  return RANKED_RECEIPTS.map(([week, rows]) => {
+    const receipts = rows.map(([name, amount, tx, award]) => {
+      const label = award ? ` · ${esc(award)}` : '';
+      return `<li><span translate="no">${esc(name)}</span> · ${amount} DMT${label} · <a href="${arbiscanTx(tx)}" target="_blank" rel="noopener">View transaction</a></li>`;
+    }).join('');
+    return `<details class="rewardreceipts"><summary>Week ${week} · confirmed reward transactions</summary><ul>${receipts}</ul></details>`;
+  }).join('');
 }
 // this week's ranked standings: each wallet's best run, and what the top places would win if the week ended now
 async function showRankedBoard(request = ++lbRequest) {

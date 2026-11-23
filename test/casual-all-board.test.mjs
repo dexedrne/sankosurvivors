@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {walletPrize,estimatedDmtText} from '../src/prize-display.js';
+import { RANKED_RECEIPTS } from '../src/ranked-receipts.js';
 import { MAPS, MAP_BY_ID, ADVENTURER_BY_ID } from '../src/content.js';
 
 const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
@@ -24,17 +25,39 @@ function board(fetch, overrides={}) {
     },
   });
   nodes.lblist.querySelectorAll = selector => selector === '.lbmapresults' ? groups : [];
-  const env = { rewardSummary:Function('return '+main.match(/const rewardSummary = ([^\n]+);/)[1])(), $: id => nodes[id], fetch, MAPS, MAP_BY_ID, ADVENTURER_BY_ID, BASE: '/', selMap: MAPS[0].id, load: () => 'me', fmtT: t => `${t}s`, localBest: () => 'best', rankedMode: 'normal', raceList: () => ['normal'], raceOf: d => ({ rows: d.rows || [] }), kpmRules: () => false, prizePlaces: () => [], prizeEstimate: () => null, navFocus: () => {}, poolReadout: () => 'ranked pot', prizeNotes: () => [],walletPrize,estimatedDmtText,noPrize:()=>false,completedRunText:()=> '1 completed run this week',...overrides };
+  const env = { RANKED_RECEIPTS, arbiscanTx: tx => `https://arbiscan.io/tx/${tx}`, rewardSummary:Function('return '+main.match(/const rewardSummary = ([^\n]+);/)[1])(), $: id => nodes[id], fetch, MAPS, MAP_BY_ID, ADVENTURER_BY_ID, BASE: '/', selMap: MAPS[0].id, load: () => 'me', fmtT: t => `${t}s`, localBest: () => 'best', rankedMode: 'normal', raceList: () => ['normal'], raceOf: d => ({ rows: d.rows || [] }), kpmRules: () => false, prizePlaces: () => [], prizeEstimate: () => null, navFocus: () => {}, poolReadout: () => 'ranked pot', prizeNotes: () => [],walletPrize,estimatedDmtText,noPrize:()=>false,completedRunText:()=> '1 completed run this week',...overrides };
   const api = Function('env', `with (env) { ${source}; ${main.split('\n').find(line => line.startsWith("$('lbbtn').onclick"))}; return { showBoard, showRankedBoard, open: () => $('lbbtn').onclick() }; }`)(env);
   return { ...api, nodes, setRunMap: id => { env.selMap = id; }, html: () => nodes.lblist.innerHTML };
 }
 
-test('ranked board exposes six immutable week-0 receipts conserving 57.5 DMT',async()=>{
- const b=board(async()=>response());await b.showRankedBoard();const html=b.html();
- const hashes=[...html.matchAll(/href="https:\/\/arbiscan\.io\/tx\/(0x[0-9a-f]{64})"/g)].map(m=>m[1]);
- assert.equal(hashes.length,6);assert.equal(new Set(hashes).size,6);assert.match(html,/Week 0 · confirmed reward transactions/);assert.match(html,/ArkRide/);assert.match(html,/c3nt3no/);
- const amounts=[...html.matchAll(/<\/span> · (\d+(?:\.\d+)?) DMT/g)].map(m=>{const[a,b='']=m[1].split('.');return BigInt(a)*10n**18n+BigInt(b.padEnd(18,'0'));});
- assert.equal(amounts.reduce((a,b)=>a+b,0n),575n*10n**17n);
+test('ranked board shows each settled week with unique receipts and exact totals', async () => {
+  const b = board(async () => ({ok: true, json: async () => ({week: 3, rows: []})}));
+  await b.showRankedBoard();
+  const html = b.html();
+  const weeks = [...html.matchAll(/<details class="rewardreceipts"><summary>Week (\d+) · confirmed reward transactions<\/summary>(.*?)<\/details>/g)];
+  assert.deepEqual(weeks.map(([, week]) => Number(week)), [2, 1, 0]);
+  const receipts = new Set();
+  const expected = {2: [13, 84n * 10n ** 18n], 1: [14, 50n * 10n ** 18n], 0: [6, 575n * 10n ** 17n]};
+  for (const [, week, section] of weeks) {
+    const [count, total] = expected[week];
+    const hashes = [...section.matchAll(/href="https:\/\/arbiscan\.io\/tx\/(0x[0-9a-f]{64})"/g)].map(match => match[1]);
+    assert.equal(hashes.length, count);
+    for (const hash of hashes) {
+      assert.ok(!receipts.has(hash), hash);
+      receipts.add(hash);
+    }
+    const amounts = [...section.matchAll(/<\/span> · (\d+(?:\.\d+)?) DMT/g)].map(([, amount]) => {
+      const [whole, fraction = ''] = amount.split('.');
+      return BigInt(whole) * 10n ** 18n + BigInt(fraction.padEnd(18, '0'));
+    });
+    assert.equal(amounts.length, count);
+    assert.equal(amounts.reduce((a, b) => a + b, 0n), total);
+  }
+  assert.match(weeks[0][2], /Bucho/);
+  assert.match(weeks[0][2], /FUZZY/);
+  assert.doesNotMatch(weeks[0][2], /First-place bonus/);
+  assert.match(weeks[2][2], /ArkRide/);
+  assert.match(weeks[2][2], /c3nt3no/);
 });
 
 test('All maps fetches every shipped map and renders its first five in server order with existing badges and escaping', async () => {

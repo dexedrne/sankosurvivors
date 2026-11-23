@@ -665,7 +665,9 @@ export const text = {
   " + participation": " + participación",
   "Fair ranked rewards": "Premios clasificatorios justos",
 
-  "Week 0 · confirmed reward transactions": "Semana 0 · transacciones de premios confirmadas",
+  "Participation reward": "Premio de participación",
+  "House fee": "Comisión de la casa",
+  "First-place bonus": "Bono del primer puesto",
   "View transaction": "Ver transacción",
   "Upgrades": "Mejoras",
   "Your main menu, organised": "Tu menú principal, organizado",
@@ -2173,6 +2175,8 @@ export const text = {
 };
 
 export const patterns = [
+  ["Week {0} · confirmed reward transactions", "Semana {0} · transacciones de premios confirmadas"],
+  ["Placement #{0}", "Puesto #{0}"],
   ["{1} · {2} for {3} seconds. Health restored.", "{1} · {2} durante {3} segundos. Salud restaurada."],
   ["Damage per tick: {1}", "Daño por pulso: {1}"],
   ["Tick interval: {1} s", "Intervalo entre pulsos: {1} s"],

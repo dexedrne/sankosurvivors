@@ -665,7 +665,9 @@ export const text = {
   " + participation": " + katılım",
   "Fair ranked rewards": "Adil dereceli ödülleri",
 
-  "Week 0 · confirmed reward transactions": "0. hafta · onaylanmış ödül işlemleri",
+  "Participation reward": "Katılım ödülü",
+  "House fee": "Kasa kesintisi",
+  "First-place bonus": "Birincilik bonusu",
   "View transaction": "İşlemi gör",
   "Upgrades": "Geliştirmeler",
   "Your main menu, organised": "Ana menün düzenlendi",
@@ -2173,6 +2175,8 @@ export const text = {
 };
 
 export const patterns = [
+  ["Week {0} · confirmed reward transactions", "{0}. hafta · onaylanmış ödül işlemleri"],
+  ["Placement #{0}", "Sıralama #{0}"],
   ["{1} · {2} for {3} seconds. Health restored.", "{1} · {3} saniye boyunca {2}. Can yenilendi."],
   ["Damage per tick: {1}", "Zehir vuruşu başına hasar: {1}"],
   ["Tick interval: {1} s", "Zehir vuruşu aralığı: {1} sn"],
