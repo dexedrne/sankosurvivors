@@ -21,7 +21,7 @@ import { RANKED_RECEIPTS } from './ranked-receipts.js';
 import { clockPolicy } from './ranked-clock.js';
 import { RankedClock } from './ranked-clock-client.js';
 import { itemInspection } from './item-inspection.js';
-import { rankedApi, requireRankedBuild, payEntry, recoverPayment, clearUnsentPayment, readRanked, writeRanked } from './ranked-client.js';
+import { rankedApi, requireRankedBuild, payEntry, recoverPayment, clearUnsentPayment, readRanked, writeRanked, savedRankedReplay } from './ranked-client.js';
 import { createRenderer } from './render.js';
 import { QUESTS, ACHIEVEMENTS, DUPLICATE_GEAR_COINS } from './profile-milestones.js';
 import { drawStormMinimap } from './storm-effects.js';
@@ -385,15 +385,30 @@ $('rankedname').value = load('sq-name', '');
 $('rankedadv').innerHTML = ADVENTURERS.filter((a) => !a.special).map((a) => `<option value="${a.id}">${a.name}</option>`).join('');
 for (const id of ['rankedname', 'rankedadv']) $(id).addEventListener('keydown', (e) => e.stopPropagation());
 $('rankedname').oninput = () => save('sq-name', $('rankedname').value.trim().slice(0, 16));
+function downloadRankedReplay(saved) {
+  const replay = savedRankedReplay(saved);
+  if (!replay) { rankedMessage('This saved replay could not be downloaded.'); return; }
+  const link = document.createElement('a');
+  const url = URL.createObjectURL(new Blob([JSON.stringify(replay)], { type: 'application/json' }));
+  link.href = url;
+  link.download = `ranked-replay-${replay.id}.json`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
 function renderRanked() {
   const live = rankedLive(), pending = readRanked('sq-ranked-submit');
   const admission = rankedWeek && clockPolicy(rankedWeek.week, Date.now() + rankedWeekOffset);
   $('rankedenter').disabled = rankedBusy || !rankedWeek?.open || !!live || !!readRanked('sq-ranked-payment') || !admission?.admissionOpen || !!walletNow() && (!$('rankedack').checked || rankedAckDeadline !== admission.deadline);
   const ready = $('rankedready'); ready.replaceChildren();
   $('rankedwagers').replaceChildren();
-  const button = (text, fn, start = false) => { const b = document.createElement('button'); b.textContent = text; b.disabled = rankedBusy || start && (!admission?.admissionOpen || !$('rankedack').checked || rankedAckDeadline !== admission.deadline); if (start) b.setAttribute('data-ranked-start', ''); b.onclick = fn; ready.appendChild(b); };
-  if (pending || live?.ended) button('Retry ranked submission', () => submitRanked());
-  else if (live) button(live.sim === SIM_ID ? 'Resume your ranked run' : 'Game updated: restart your run', () => recoverRankedRun());
+  const button = (text, fn, start = false) => { const b = document.createElement('button'); b.textContent = text; b.disabled = rankedBusy || start && (!admission?.admissionOpen || !$('rankedack').checked || rankedAckDeadline !== admission.deadline); if (start) b.setAttribute('data-ranked-start', ''); b.onclick = fn; ready.appendChild(b); return b; };
+  if (pending || live?.ended) {
+    button('Retry ranked submission', () => submitRanked());
+    const saved = pending || live;
+    if (saved.log) button('Download saved replay', () => downloadRankedReplay(saved)).classList.add('ghost');
+  } else if (live) button(live.sim === SIM_ID ? 'Resume your ranked run' : 'Game updated: restart your run', () => recoverRankedRun());
   const payment = readRanked('sq-ranked-payment');
   if (payment?.tx) button('Check payment', () => rankedAction(() => recoverPayment(BASE, rankedMessage)));
   else if (payment) {
@@ -615,7 +630,7 @@ async function submitRanked() {
     $('rankedresult').textContent = text; rankedMessage(text); $('rankedretry').classList.remove('hidden'); return;
   }
   rankedBusy = true; renderRanked(); $('rankedretry').classList.add('hidden');
-  const checking = `Checking your ranked run…${(saved.log?.runs || []).reduce((n, r) => n + (r[0] || 0), 0) > 30 * 60 * 30 ? ' Long runs take a few minutes: keep this page open.' : ''}`;
+  const checking = `Checking your ranked run…${(saved.log?.runs || []).reduce((n, r) => n + (r[0] || 0), 0) > 30 * 60 * 30 ? ' Long runs can take up to 30 minutes to verify. Keep this page open.' : ''}`;
   $('rankedresult').textContent = checking; rankedMessage(checking);
   try {
     const d = await rankedApi(BASE, 'submit', body);
@@ -636,7 +651,10 @@ async function submitRanked() {
         localStorage.removeItem('sq-ranked-submit'); localStorage.removeItem('sq-ranked-live'); rankedRun = null; rankedRec = null;
       } catch { archiveFailed = true; $('rankedretry').classList.remove('hidden'); }
     } else $('rankedretry').classList.remove('hidden');
-    const text = (e.status ? e.message : 'Could not reach ranked. Your run is saved: retry when your connection returns.')
+    const message = e.status === 504
+      ? 'Verification timed out. Your run is saved. Use Retry ranked submission.'
+      : e.status ? e.message : 'Could not reach ranked. Your run is saved: retry when your connection returns.';
+    const text = message
       + (archiveFailed ? ' The diagnostic replay could not be saved. Keep this page open, free some storage and retry.' : '');
     $('rankedresult').textContent = text; rankedMessage(text);
   } finally { rankedBusy = false; renderRanked(); }
@@ -2459,6 +2477,31 @@ function resumeAfterReward() {
   if (touch.id !== null) stickEl.classList.remove('hidden');
   acc = 0; audio.duck(waitingForMove);
 }
+const shardCards = {
+  air: { key: 'projectileSpeed', label: 'Projectile speed', help: 'Ground Air Shards still give experience.' },
+  fire: { key: 'magic', label: 'Magic damage', help: 'Affects Spells and the Lighter.' },
+};
+function upgradeStatLines(sim, me, c, shard, changedOnly = false) {
+  if (!(sim.pace >= 2) || !me || c.id === 'curse' || !['weapon', 'passive'].includes(c.kind)) return '';
+  const after = previewChoice(sim, me, c), fresh = !(c.kind === 'weapon' ? me.weapons[c.id] : me.passives[c.id]);
+  let before, next, rows;
+  if (c.kind === 'weapon') {
+    before = weaponStats(me, c.id); next = weaponStats(after, c.id);
+    rows = c.id === 'mortar' ? MORTAR_STAT_ROWS : [['dmg', 'Base damage'], ['cd', 'Cooldown', ' s'], ['count', 'Projectiles'], ['pierce', 'Pierce'], ['bounces', 'Bounces'], ['range', 'Range'], ['radius', 'Radius'], ['r', 'Size'], ['arc', 'Arc'], ['spin', 'Orbit speed'], ['burst', 'Burst radius'], ['boost', 'Tumble boost', '×'], ['boostT', 'Tumble boost time', ' s'], ['slow', 'Slow', '%'], ['slowT', 'Slow time', ' s'], ['pull', 'Pull distance'], ['hooks', 'Hooks'], ['mag', 'Magazine'], ['reload', 'Reload', ' s']];
+  } else {
+    const stats = p => ({ ...playerStats(p), cardLuck: cardLuck(p.meta, { greed: passiveStrength(p, 'greed') }) });
+    before = stats(me); next = stats(after);
+    if (shard) {
+      const gain = Number(((next[shard.key] - before[shard.key]) * 100).toFixed(4));
+      return `<div class="upstats"><div><span>${shard.label}</span><b>+${gain}%</b></div></div>`;
+    }
+    rows = { cheese: [['cheeseShield', 'Shield duration', ' s']], evasion: [['evasion', 'Evasion chance', '%']], fortune: [['might', 'Damage multiplier', '×']], might: [['might', 'Damage multiplier', '×']], haste: [['haste', 'Cooldown multiplier', '×']], boots: [['speed', 'Movement speed']], magnet: [['magnet', 'Pickup range']], armor: [['armor', 'Armor']], growth: [['growth', 'XP multiplier', '×']], vigor: [['maxHp', 'Maximum health'], ['regen', 'Health per second']], greed: [['coin', 'Coin multiplier', '×'], ['casket', 'Casket multiplier', '×'], ['cardLuck', 'Card luck', '%']], area: [['area', 'Area multiplier', '×']], amount: [['amount', 'Extra projectiles'], ['reach', 'Reach multiplier', '×']], crit: [['critC', 'Critical chance', '%'], ['critM', 'Critical multiplier', '×']], thorns: [['thorns', 'Thorns damage']], water: [['heal', 'Healing multiplier', '×']], earth: [['knockback', 'Knockback multiplier', '×']], void: [['critM', 'Critical multiplier', '×']] }[c.id];
+  }
+  const number = (n, unit) => (unit === '×' ? '×' : '') + Number((unit === '%' ? n * 100 : n).toFixed(4)) + (unit && unit !== '×' ? unit : '');
+  rows = rows.filter(([key]) => typeof next[key] === 'number' && (!changedOnly || before[key] !== next[key]));
+  if (changedOnly && !rows.length) return '';
+  return '<div class="upstats">' + (c.kind === 'weapon' ? '<div>Base weapon stats</div>' : '') + rows.map(([key, label, unit]) => `<div><span>${label}</span><b>${fresh || typeof before[key] !== 'number' || (c.id === 'mortar' && before[key] === next[key]) ? '' : number(before[key], unit) + ' → '}${number(next[key], unit)}</b></div>`).join('') + '</div>';
+}
 function showLevelUp() {
   $('coopleveltimer').hidden = !sim?.coop;
   banishMode = false; $('banishlv').setAttribute('aria-pressed', 'false'); $('banishhint').classList.add('hidden'); $('cards').classList.remove('banishing');
@@ -2475,29 +2518,6 @@ function showLevelUp() {
   const wrap = $('cards'); wrap.innerHTML = '';
   $('lutitle').textContent = pend.spell ? 'Choose a Blast' : pend.choices.some((c) => c.kind === 'evolve') ? 'Evolution!' : 'Level up!';
   const me = sim.players.find((q) => q.id === PLAYER);
-  const shardCards = {
-    air: { key: 'projectileSpeed', label: 'Projectile speed', help: 'Ground Air Shards still give experience.' },
-    fire: { key: 'magic', label: 'Magic damage', help: 'Affects Spells and the Lighter.' },
-  };
-  function statLines(c, shard) {
-    if (!(sim.pace >= 2) || !me || c.id === 'curse' || !['weapon', 'passive'].includes(c.kind)) return '';
-    const after = previewChoice(sim, me, c), fresh = !(c.kind === 'weapon' ? me.weapons[c.id] : me.passives[c.id]);
-    let before, next, rows;
-    if (c.kind === 'weapon') {
-      before = weaponStats(me, c.id); next = weaponStats(after, c.id);
-      rows = c.id === 'mortar' ? MORTAR_STAT_ROWS : [['dmg', 'Base damage'], ['cd', 'Cooldown', ' s'], ['count', 'Projectiles'], ['pierce', 'Pierce'], ['bounces', 'Bounces'], ['range', 'Range'], ['radius', 'Radius'], ['r', 'Size'], ['arc', 'Arc'], ['spin', 'Orbit speed'], ['burst', 'Burst radius'], ['boost', 'Tumble boost', '×'], ['boostT', 'Tumble boost time', ' s'], ['slow', 'Slow', '%'], ['slowT', 'Slow time', ' s'], ['pull', 'Pull distance'], ['hooks', 'Hooks'], ['mag', 'Magazine'], ['reload', 'Reload', ' s']];
-    } else {
-      const stats = p => ({ ...playerStats(p), cardLuck: cardLuck(p.meta, { greed: passiveStrength(p, 'greed') }) });
-      before = stats(me); next = stats(after);
-      if (shard) {
-        const gain = Number(((next[shard.key] - before[shard.key]) * 100).toFixed(4));
-        return `<div class="upstats"><div><span>${shard.label}</span><b>+${gain}%</b></div></div>`;
-      }
-      rows = { cheese: [['cheeseShield', 'Shield duration', ' s']], evasion: [['evasion', 'Evasion chance', '%']], fortune: [['might', 'Damage multiplier', '×']], might: [['might', 'Damage multiplier', '×']], haste: [['haste', 'Cooldown multiplier', '×']], boots: [['speed', 'Movement speed']], magnet: [['magnet', 'Pickup range']], armor: [['armor', 'Armor']], growth: [['growth', 'XP multiplier', '×']], vigor: [['maxHp', 'Maximum health'], ['regen', 'Health per second']], greed: [['coin', 'Coin multiplier', '×'], ['casket', 'Casket multiplier', '×'], ['cardLuck', 'Card luck', '%']], area: [['area', 'Area multiplier', '×']], amount: [['amount', 'Extra projectiles'], ['reach', 'Reach multiplier', '×']], crit: [['critC', 'Critical chance', '%'], ['critM', 'Critical multiplier', '×']], thorns: [['thorns', 'Thorns damage']], water: [['heal', 'Healing multiplier', '×']], earth: [['knockback', 'Knockback multiplier', '×']], void: [['critM', 'Critical multiplier', '×']] }[c.id];
-    }
-    const number = (n, unit) => (unit === '×' ? '×' : '') + Number((unit === '%' ? n * 100 : n).toFixed(4)) + (unit && unit !== '×' ? unit : '');
-    return '<div class="upstats">' + (c.kind === 'weapon' ? '<div>Base weapon stats</div>' : '') + rows.filter(([key]) => typeof next[key] === 'number').map(([key, label, unit]) => `<div><span>${label}</span><b>${fresh || (c.id === 'mortar' && before[key] === next[key]) ? '' : number(before[key], unit) + ' → '}${number(next[key], unit)}</b></div>`).join('') + '</div>';
-  }
   pend.choices.forEach((c, i) => {
     // Rarity strengthens one accepted level; discrete unlocks use the integer level.
     const ri = c.rarity ? Math.max(0, CARD_RARITIES.indexOf(c.rarity)) : -1;
@@ -2533,7 +2553,7 @@ function showLevelUp() {
     } else { const hp = CARD_HEAL[Math.max(0, ri)]; name = 'Cooked Bubba Bass'; tag = 'Heal'; text = hp >= 9999 ? 'Restore all your health.' : `Restore ${hp} health.`; icon = iconHTML('item', 'Cooked Bubba Bass'); }
     if (ri === 3 && c.kind !== 'heal') text += c.kind === 'weapon' ? ' <span>Heals you to full.</span>' : ' Heals you to full.';
     const rar = (c.kind === 'weapon' && WEAPONS[c.id]?.legendary ? '<div class="legend">Legendary</div>' : '') + (ri >= 0 ? `<div class="rarity">${CARD_RARITY_NAMES[ri]}</div>` : '');
-    el.innerHTML = `${c.banished ? '<div class="banished-label">Banished</div>' : ''}${rar}${icon}<h3>${name}</h3><div class="tier">${tag}</div><p>${text}</p>${statLines(c, shard)}<div class="key">[${i + 1}]</div>`;
+    el.innerHTML = `${c.banished ? '<div class="banished-label">Banished</div>' : ''}${rar}${icon}<h3>${name}</h3><div class="tier">${tag}</div><p>${text}</p>${upgradeStatLines(sim, me, c, shard)}<div class="key">[${i + 1}]</div>`;
     el.onfocus = () => { selCard = i; markCard(); }; el.onclick = () => pick(i); wrap.appendChild(el);
   });
   $('reroll').innerHTML = `Reroll<span class="key"> (R)</span> · ${me ? me.rerolls : 0} left`; $('reroll').disabled = !!pend.spell || !me || me.rerolls <= 0;
@@ -2645,9 +2665,14 @@ function renderMerchant() {
   const items = merchantLoadoutOptions(p), prices = merchantServicePrices(budget, sim.t);
   $('merchantservices').innerHTML = items.map((item, index) => {
     const disabled = service => !item[service] || budget < prices[service] ? ' disabled' : '';
-    return `<article class="merchantservice"><b>${esc(item.name)} <small translate="no">Lv ${item.level}</small></b><div>
+    const level = item.upgrade ? `Lv ${item.level} → ${item.level + 1}` : `Lv ${item.level}`;
+    const changes = item.upgrade && upgradeStatLines(sim, p, { ...item, level: item.level + 1 }, shardCards[item.id], true);
+    const preview = item.upgrade
+      ? changes || `<small class="merchantpreview">${item.id === 'curse' ? esc(PASSIVES.curse.blurb) : 'No immediate stat change'}</small>`
+      : '<small class="merchantpreview">Max level</small>';
+    return `<article class="merchantservice"><b>${esc(item.name)} <small translate="no">${level}</small></b><div>
       <button type="button" data-merchant-item="${index}" data-service="upgrade"${disabled('upgrade')}><span>Upgrade</span> · <span translate="no">${prices.upgrade.toLocaleString()} GP</span></button>
-      <button type="button" data-merchant-item="${index}" data-service="remove"${disabled('remove')}><span>Remove</span> · <span translate="no">${prices.remove.toLocaleString()} GP</span></button></div></article>`;
+      <button type="button" data-merchant-item="${index}" data-service="remove"${disabled('remove')}><span>Remove</span> · <span translate="no">${prices.remove.toLocaleString()} GP</span></button></div>${preview}</article>`;
   }).join('');
   for (const button of $('merchantservices').querySelectorAll('[data-merchant-item]')) {
     const service = button.dataset.service;
@@ -2806,6 +2831,14 @@ function updateEquipmentHud(me) {
   });
   $('equipmentitems').innerHTML = items.join('') || '<small>No gear equipped.</small>';
 }
+const merchantNotice = new WeakMap();
+function updateMerchantHud(view) {
+  const active = mode === 'play' && !view.over && view.merchant;
+  $('tradebtn').classList.toggle('hidden', !active || !!sim.pending[PLAYER] || !merchantNear(sim, PLAYER));
+  if (!active || merchantNotice.get(sim) === active.id) return;
+  merchantNotice.set(sim, active.id);
+  toast('<span><b>Wandering merchant nearby</b><br><span>Follow the gold diamond on the minimap.</span></span>');
+}
 function updateHud(view) {
   if (mode === 'pause') refreshPauseBuild();
   const me = sim.coop ? view.players.find(p => p.id === PLAYER) : view.players[0];
@@ -2829,7 +2862,7 @@ function updateHud(view) {
   if (runBest && !passedBest && betterRun(runBest, { t, kills:view.kills, won:sim.over === 'win' }) !== runBest) { passedBest = true; banner(`New best on ${sim.map.name}!`, 2200); audio.play('level', { vol: 0.8 }); }
   $('clockgoal').textContent = (goal ? `of ${fmtT(goal)}` : '') + (runBest ? (passedBest ? ' · new best!' : ` · best ${fmtT(runBest.t)}`) : '') + chaseText(t, view.kills);
   $('kills').textContent = view.kills;
-  $('tradebtn').classList.toggle('hidden', mode !== 'play' || !sim || !merchantNear(sim, PLAYER));
+  updateMerchantHud(view);
   if (sim && sim.players[0] && (frame % 10 === 0 || !$('gp').textContent)) $('gp').textContent = spendableRunCoins(sim).toLocaleString();
   const boss = view.enemies.find((e) => ENEMIES[e[1]].boss);
   $('bossbar').classList.toggle('hidden', !boss);
@@ -3019,9 +3052,17 @@ function drawMinimap(view) {
     const dx = view.castle.x - me.x, dz = view.castle.z - me.z, d = Math.hypot(dx, dz), limit = (R - 9) / PX, k = d > limit ? limit / d : 1;
     dot(me.x + dx * k, me.z + dz * k, 6, '#171309'); dot(me.x + dx * k, me.z + dz * k, 4, '#83edbd');
   }
-  if (view.merchant) { dot(view.merchant.x, view.merchant.z, 6, '#1a1309'); dot(view.merchant.x, view.merchant.z, 4, '#ffe77b'); }
   for (const k of view.pickups) if (k[1] === 'casket' || k[1] === 'chest') dot(k[2], k[3], 3.5, '#ffd34d');
   for (const e of view.enemies) { const def = ENEMIES[e[1]]; dot(e[2], e[3], def.boss ? 5 : e[7] ? 3.5 : 1.8, def.boss ? '#ff3b2f' : e[7] ? '#ffd34d' : '#ff7b6b'); }
+  if (view.merchant && !view.over) {
+    const x = (view.merchant.x - me.x) * PX, y = (view.merchant.z - me.z) * PX;
+    const distance = Math.hypot(x, y), limit = R - 8;
+    const scale = distance > limit ? limit / distance : 1;
+    mmx.save(); mmx.translate(x * scale, y * scale); mmx.rotate(-yaw);
+    mmx.beginPath(); mmx.moveTo(0, -5); mmx.lineTo(5, 0); mmx.lineTo(0, 5); mmx.lineTo(-5, 0); mmx.closePath();
+    mmx.fillStyle = '#ffe77b'; mmx.strokeStyle = '#1a1309'; mmx.lineWidth = 2; mmx.fill(); mmx.stroke();
+    mmx.restore();
+  }
   mmx.restore();
   drawStormMinimap(mmx, W, PX, view.storm, view.t);
   // you: an arrow pointing where you face (relative to the camera)

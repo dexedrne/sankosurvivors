@@ -179,3 +179,25 @@ for(const changed of [{amountWei:'1000000000000000000'},{tier:undefined},{messag
  await assert.rejects(client.payEntry(wallet,'/',()=>{},()=>{},'normal',1,CLIENT,'max'),/Invalid entry details/);
  assert.deepEqual(methods,['eth_requestAccounts']);
 });
+
+test('a non-JSON Ranked gateway response retains its status and is safe to retry', async t => {
+  mockRankedFetch(t, async () => new Response('<html>Gateway timeout</html>', { status: 504 }));
+  await assert.rejects(actualClient.rankedApi('/', 'submit', {}), error => error.status === 504 && error.retry === true);
+});
+
+test('saved replay export preserves the log bytes and excludes the signed ticket and player identifiers', () => {
+  const payload = { k: 'rrun', id: 157, w: 3, seed: 120, adv: 'swordsman', v: '9efac23815f5', a: 'private-wallet' };
+  const log = { v: 1, picks: [2, 'm:6500:42:buy:0'], runs: [[7000, 1, 0]], uses: [] };
+  const saved = { run: Buffer.from(JSON.stringify(payload)).toString('base64url') + '.private-signature', name: 'private-name', log };
+  const diagnostic = actualClient.savedRankedReplay(saved);
+  assert.deepEqual(diagnostic, { id: 157, week: 3, seed: 120, adv: 'swordsman', sim: '9efac23815f5', mode: 'normal', log });
+  assert.equal(JSON.stringify(diagnostic.log), JSON.stringify(log));
+  assert.doesNotMatch(JSON.stringify(diagnostic), /private-/);
+  for (const badLog of [
+    { ...log, ticket: saved.run },
+    { ...log, runs: [[1, 0, 'private-name']] },
+    { ...log, picks: ['private-signature'] },
+    { ...log, uses: [['private-wallet', 1]] },
+  ]) assert.equal(actualClient.savedRankedReplay({ ...saved, log: badLog }), null);
+  assert.equal(actualClient.savedRankedReplay({ ...saved, run: 'lost ticket' }), null);
+});

@@ -2,7 +2,7 @@ import {entryForWeek,entryMessage,ULTRA_ENTRY_WEEK} from './ranked-entry-price.j
 import { hex } from './dmt.js';
 // where entry fees go, fixed here so a tampered server answer can never redirect a payment (security pass, 3 Nov)
 const ENTRY_WALLET = '0xa1e6e6ee71300c238935b7d59c8983b06e991be0', DMT_CONTRACT = '0x8b0e6f19ee57089f7649a455d89d7bc6314d04e8';
-import { RANKED, raceForWeek } from './ranked.js';
+import { RANKED, raceForWeek, rankedShopTick } from './ranked.js';
 import { clockPolicy } from './ranked-clock.js';
 const PAYMENT = 'sq-ranked-payment', ENTRIES = 'sq-ranked-entries';
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -19,6 +19,22 @@ export const readRanked = (key, fallback = null) => {
   }
   try { return JSON.parse(store.getItem(key)) ?? fallback; } catch { return fallback; }
 };
+// Export gameplay and replay parameters only. Keep the log's key order for the submission fingerprint.
+export function savedRankedReplay(saved) {
+  let ticket;
+  try { ticket = JSON.parse(atob(saved.run.split('.')[0].replace(/-/g, '+').replace(/_/g, '/'))); }
+  catch { return null; }
+  if (ticket?.k !== 'rrun' || !Number.isSafeInteger(ticket.id) || ticket.id < 1
+    || !Number.isSafeInteger(ticket.w) || ticket.w < 0 || !Number.isSafeInteger(ticket.seed)
+    || !RANKED.advs.includes(ticket.adv) || typeof ticket.v !== 'string' || !/^[0-9a-f]{12}$/.test(ticket.v)) return null;
+  const { log } = saved;
+  const rows = (value, size) => Array.isArray(value) && value.every(row => Array.isArray(row) && row.length === size && row.every(Number.isSafeInteger));
+  if (log?.v !== 1 || Object.keys(log).some(key => !['v', 'runs', 'uses', 'picks'].includes(key))
+    || !rows(log.runs, 3) || !rows(log.uses, 2) || !Array.isArray(log.picks)
+    || !log.picks.every(pick => [0, 1, 2, 'a', 'r', 's', 'b0', 'b1', 'b2'].includes(pick) || rankedShopTick(pick) !== null)) return null;
+  return { id: ticket.id, week: ticket.w, seed: ticket.seed, adv: ticket.adv, sim: ticket.v, mode: ticket.m === 'hard' ? 'hard' : 'normal', log };
+}
+
 // Paid tickets and runs must not silently disappear when storage is unavailable.
 export function writeRanked(key, value) { localStorage.setItem(key, JSON.stringify(value)); }
 const samePayment = (a, b) => a && b && a.nonce === b.nonce && a.signature === b.signature && (!a.tx || !b.tx || a.tx === b.tx);
@@ -54,7 +70,12 @@ function paymentLock(action) {
 
 export async function rankedApi(base, route, body) {
   const r = await fetch(`${base}api/ranked-${route}`, body === undefined ? {cache:'no-store'} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  const d = await r.json();
+  let d;
+  try { d = await r.json(); }
+  catch (error) {
+    if (route !== 'submit') throw error;
+    throw Object.assign(new Error('Ranked verification could not return a result. Your run is saved. Use Retry ranked submission.'), { status: r.status, retry: true });
+  }
   if (!r.ok || d.error) throw Object.assign(new Error(d.error || 'The ranked server could not answer.'), { status: r.status, refund: d.refund, retry: d.retry, update: d.update, plain: d.update === true });
   return d;
 }

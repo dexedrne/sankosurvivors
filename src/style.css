@@ -938,6 +938,7 @@ body.touch #equipmenthud, body.ds-layout #equipmenthud { display:none; }
 #merchantkit { margin:12px 0; border:1px solid var(--line); padding:0 8px; text-align:left; }
 #merchantkit summary { cursor:pointer; min-height:44px; padding:10px 0; }
 .merchantservice { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; padding:8px 0; border-top:1px solid var(--line); }
+.merchantservice :is(.upstats, .merchantpreview) { flex-basis:100%; color:var(--cream); font:16px/1.2 RSPlain,sans-serif; }
 .merchantservice button { min-height:44px; padding:4px 8px; margin:2px; font-size:16px; }
 #merchantoffers { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
 .merchantoffer { min-width:0; display:flex; flex-direction:column; padding:8px; border:1px solid var(--line); background:#1e171066; }

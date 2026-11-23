@@ -51,3 +51,48 @@ test('malformed terminal ticket still archives gameplay and releases an unusable
  const b=browser(Object.assign(new Error('no run'),{status:400}));b.saved.run='malformed';b.store.setItem('sq-ranked-live',JSON.stringify(b.saved));await b.app.submitRanked();
  assert.equal(b.store.getItem('sq-ranked-live'),null);assert.deepEqual(JSON.parse(b.store.getItem('sq-ranked-rejected')).log,b.saved.log);
 });
+
+test('a gateway timeout explains that the same saved run can be retried', async () => {
+  const b = browser(Object.assign(new Error('gateway timeout'), { status: 504, retry: true }));
+  await b.app.submitRanked();
+  assert.match(b.$('rankedresult').textContent, /Verification timed out.*Your run is saved.*Retry ranked submission/i);
+  assert.deepEqual(JSON.parse(b.store.getItem('sq-ranked-submit')), b.saved);
+  assert.equal(b.$('rankedretry').classList.hidden, false);
+});
+
+test('long-run verification explains the current processing limit', async () => {
+  const b = browser(new TypeError('offline'));
+  b.saved.log.runs[0][0] = 31 * 60 * 30;
+  b.store.setItem('sq-ranked-live', JSON.stringify(b.saved));
+  const verification = b.app.submitRanked();
+  assert.match(b.$('rankedresult').textContent, /up to 30 minutes/);
+  await verification;
+});
+
+test('a pending submission downloads its replay locally and keeps the same saved retry', async () => {
+  const saved = { run: 'private-ticket', log: { v: 1, runs: [[30, 0, 0]], uses: [], picks: [] } };
+  const replay = { id: 157, log: saved.log };
+  const before = JSON.stringify(saved), buttons = [];
+  let captured, file, revoked;
+  const sourceStart = main.indexOf('function downloadRankedReplay(');
+  const sourceEnd = main.indexOf('  const payment =', main.indexOf('function renderRanked()', sourceStart));
+  const exportUI = Function('saved','savedRankedReplay','document','URL','setTimeout', `
+    let rankedWeek = null, rankedBusy = false, ready = { replaceChildren(){}, appendChild(b){ buttons.push(b); } };
+    const buttons=[], rankedLive=()=>null, readRanked=key=>key==='sq-ranked-submit'?saved:null, $=()=>ready;
+    const rankedMessage=()=>{}, submitRanked=()=>{ throw Error('unexpected submission'); };
+    ${main.slice(sourceStart, sourceEnd)}
+    } renderRanked(); return buttons;
+  `);
+  const localControls = exportUI(saved, value => { assert.equal(value, saved); return replay; },
+    { body: { appendChild(){} }, createElement(tag) { return tag === 'a'
+      ? { click(){file=this.download;}, remove(){} }
+      : { classList:{add(){}}, setAttribute(){} }; } },
+    { createObjectURL(blob){captured=blob;return 'blob:replay';}, revokeObjectURL(id){revoked=id;} }, fn => fn());
+  buttons.push(...localControls);
+  assert.deepEqual(buttons.map(button => button.textContent), ['Retry ranked submission','Download saved replay']);
+  buttons[1].onclick();
+  assert.equal(file, 'ranked-replay-157.json');
+  assert.equal(await captured.text(), JSON.stringify(replay));
+  assert.equal(revoked, 'blob:replay');
+  assert.equal(JSON.stringify(saved), before);
+});

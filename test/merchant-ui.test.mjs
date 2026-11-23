@@ -1,13 +1,14 @@
 import test from 'node:test';import assert from 'node:assert/strict';import{readFileSync}from'node:fs';
 import{merchantLoadoutOptions,merchantServicePrices}from'../src/merchant.js';
-import{GEAR,compareGear,deltaText}from'../src/content.js';
+import{GEAR,PASSIVES,MORTAR_STAT_ROWS,compareGear,deltaText,weaponStats,passiveStrength,cardLuck}from'../src/content.js';
+import { playerStats, previewChoice } from '../src/sim.js';
 const main=readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
 function fixture({near=true,pending=false,bought=true,touchUI=false}={}){
  const a=main.indexOf('// ---- wandering merchant'),b=main.indexOf('// ---- HUD',a);assert(a>=0&&b>a,'shipped merchant interaction exists');
  const nodes=new Map(),calls=[];
  const node=id=>{if(!nodes.has(id)){const classes=new Set(['hidden']),e={id,innerHTML:'',textContent:'',disabled:false,focus(){calls.push('focus:'+id);},classList:{add:k=>classes.add(k),remove:k=>classes.delete(k),contains:k=>classes.has(k),toggle(k,v){v?classes.add(k):classes.delete(k);}},addEventListener(){},querySelectorAll(){return[];},querySelector(){return{focus(){}};}};nodes.set(id,e);}return nodes.get(id);};
- const s={pace:2,ranked:false,coop:false,t:240,players:[{id:'p1',alive:true,weapons:{katana:1},passives:{might:2},gear:{head:'Bronze Helmet'},gearLv:{}}],pending:{},merchant:{id:17,life:75,offers:[{item:'Iron Helmet',price:60,sold:false}]}};
- const env={calls,merchantLoadoutOptions,merchantServicePrices,document:{documentElement:{lang:'en'}},translateText:s=>s,confirm:()=>true,changeMerchantLoadout(...args){calls.push(['service',...args]);return true;},isTouchUI:touchUI,rewardWasShown:false,waitingForMove:false,readInput:()=>({mx:0,mz:0}),touch:{id:null},stickEl:node('stick'),containMenuTab:()=>{},$:node,sim:s,mode:'play',PLAYER:'p1',merchantNear:()=>near,clearTouch:()=>calls.push('clear'),setMapPeek:v=>calls.push('map:'+v),keys:{clear:()=>calls.push('keys')},audio:{duck:v=>calls.push('duck:'+v)},spendableRunCoins:()=>1000,runCoinOptions:()=>({multiplier:1.1,baseline:null}),GEAR,compareGear,deltaText,casketItemHTML:n=>'<b>'+n+'</b>',esc:s=>String(s).replaceAll('<','&lt;'),resumeAfterReward:()=>calls.push('resume'),showLevelUp:()=>calls.push('reward'),navFocus:()=>{},buyMerchant(...args){calls.push(['buy',...args]);if(!bought)return false;if(pending)s.pending.p1={casket:{item:'Iron Helmet'}};s.merchant.offers[0].sold=true;return true;}};
+ const s={pace:2,ranked:false,coop:false,t:240,players:[{id:'p1',alive:true,pace:2,weapons:{katana:1},passives:{might:2},gear:{head:'Bronze Helmet'},gearLv:{}}],pending:{},merchant:{id:17,life:75,offers:[{item:'Iron Helmet',price:60,sold:false}]}};
+ const env={calls,PASSIVES,MORTAR_STAT_ROWS,weaponStats,passiveStrength,cardLuck,playerStats,previewChoice,merchantLoadoutOptions,merchantServicePrices,document:{documentElement:{lang:'en'}},translateText:s=>s,confirm:()=>true,changeMerchantLoadout(...args){calls.push(['service',...args]);return true;},isTouchUI:touchUI,rewardWasShown:false,waitingForMove:false,readInput:()=>({mx:0,mz:0}),touch:{id:null},stickEl:node('stick'),containMenuTab:()=>{},$:node,sim:s,mode:'play',PLAYER:'p1',merchantNear:()=>near,clearTouch:()=>calls.push('clear'),setMapPeek:v=>calls.push('map:'+v),keys:{clear:()=>calls.push('keys')},audio:{duck:v=>calls.push('duck:'+v)},spendableRunCoins:()=>1000,runCoinOptions:()=>({multiplier:1.1,baseline:null}),GEAR,compareGear,deltaText,casketItemHTML:n=>'<b>'+n+'</b>',esc:s=>String(s).replaceAll('<','&lt;'),resumeAfterReward:()=>calls.push('resume'),showLevelUp:()=>calls.push('reward'),navFocus:()=>{},buyMerchant(...args){calls.push(['buy',...args]);if(!bought)return false;if(pending)s.pending.p1={casket:{item:'Iron Helmet'}};s.merchant.offers[0].sold=true;return true;}};
  const resume=main.slice(main.indexOf('function resumeAfterReward() {'),main.indexOf('function showLevelUp()',main.indexOf('function resumeAfterReward() {')));
  const api=Function('env',`with(env){let pendingUse=1,acc=.1;${resume};const actualResume=resumeAfterReward;resumeAfterReward=()=>{calls.push('resume');actualResume();};${main.slice(a,b)};return{openMerchant,closeMerchant,buyMerchantOffer,renderMerchant,serviceMerchantItem};}`)(env);
  return{...api,env,calls,nodes,sim:s,node};
@@ -76,4 +77,53 @@ test('Ranked reset prevents any further shop charges or purchased casket choices
   {pending:{p1:{casket:{},merchantPurchase:true}}},{},()=>true,()=>assert.fail('choice after cutoff'),
  );
  pick(0);
+});
+
+test('merchant arrival announces once per encounter and Trade still requires reach', () => {
+ const start = main.indexOf('const merchantNotice = new WeakMap()');
+ const end = main.indexOf('function updateHud(view)', start);
+ assert(start >= 0 && end > start);
+ let hidden, alerts = 0, near = false;
+ const sim = { pending: {} };
+ const ui = Function('$','toast','merchantNear','sim',`
+   const PLAYER='p1'; let mode='play';
+   ${main.slice(start,end)}
+   return {updateMerchantHud, mode(value){mode=value;}};
+ `)(() => ({ classList:{toggle(key,value){hidden=value;}} }), () => alerts++, () => near, sim);
+ const encounter = { merchant:{id:18} };
+ ui.mode('pause'); ui.updateMerchantHud(encounter);
+ assert.equal(alerts,0); assert(hidden);
+ ui.mode('play'); ui.updateMerchantHud(encounter); ui.updateMerchantHud(encounter);
+ assert.equal(alerts,1); assert(hidden);
+ near = true; ui.updateMerchantHud(encounter); assert(!hidden);
+ sim.pending.p1 = {}; ui.updateMerchantHud(encounter); assert(hidden);
+ delete sim.pending.p1;
+ ui.updateMerchantHud({ merchant:{id:19} }); assert.equal(alerts,2);
+ ui.updateMerchantHud({ over:'dead', merchant:{id:20} }); assert.equal(alerts,2); assert(hidden);
+ ui.updateMerchantHud({}); assert(hidden);
+});
+
+test('merchant diamond is pinned to the minimap edge when the merchant is out of range', () => {
+ const start = main.indexOf('function drawMinimap('), end = main.indexOf('// ---- main loop',start);
+ const positions = [];
+ const mmx = new Proxy({ translate(x,y){positions.push([x,y]);} }, {get(target,key){return target[key] ?? (()=>{});}});
+ const draw = Function('mmx',`const PLAYER='p1',sim={map:{r:1000}},mmImg={src:'fixture'},mm={width:168},
+   renderer={getYaw:()=>0},drawStormMinimap=()=>{};
+   ${main.slice(start,end)}; return drawMinimap;`)(mmx);
+ const view = {players:[{id:'p1',x:0,z:0,f:0}],merchant:{x:100,z:0},enemies:[],pickups:[]};
+ draw(view); assert.deepEqual(positions,[[84,84],[76,0],[84,84]]);
+ positions.length=0; view.merchant.x=10;
+ draw(view); assert.deepEqual(positions,[[84,84],[24,0],[84,84]]);
+});
+
+test('merchant cards show only stats raised or lowered by the next level', () => {
+ const f = fixture();
+ f.sim.players[0].passives = { might:2, air:2, fortune:5 };
+ f.openMerchant();
+ const cards = f.node('merchantservices').innerHTML;
+ assert.match(cards, /Base damage[\s\S]*?→/);
+ assert.match(cards, /Damage multiplier[\s\S]*?×1\.24 → ×1\.36/);
+ assert.match(cards, /Projectile speed<\/span><b>\+5%/);
+ assert.match(cards, /Gold[\s\S]*?Max level/);
+ assert.deepEqual(f.sim.players[0].passives,{ might:2, air:2, fortune:5 });
 });
