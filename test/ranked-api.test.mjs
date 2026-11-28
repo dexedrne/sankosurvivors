@@ -64,6 +64,19 @@ globalThis.fetch = async (url, opts) => {
 beforeEach(() => { writeFileSync(path.join(simsDir, 'client.json'), JSON.stringify(CLIENT)); now = epoch + 12 * 3600000; db = new RankedDB({enforceClock:true}); chain = new Map(); blocks = new Map(); serial = 0; submits = []; });
 after(() => { Date.now = originalNow; globalThis.fetch = originalFetch; sim.ground = originalGround; });
 let slowRefusalOk = false; // a refusal from the database after a full replay is allowed to take the replay's time
+test('Ranked announces Hidden Oasis before reset and rotates to it at midnight UTC', async () => {
+  const rollover = epoch + 4 * weekMs;
+  now = rollover - 1;
+  const before = await call('ranked-week');
+  assert.equal(before.code, 200);
+  assert.deepEqual([before.json.week, before.json.map, before.json.nextMap], [3, 'graves', 'oasis']);
+  assert.equal(before.json.open, false);
+  now = rollover;
+  const after = await call('ranked-week');
+  assert.equal(after.code, 200);
+  assert.deepEqual([after.json.week, after.json.map], [4, 'oasis']);
+  assert.equal(after.json.open, true);
+});
 async function call(route, body, { ip = '192.0.2.1', method = body === undefined ? 'GET' : 'POST', headers = {}, responseHeaders = {} } = {}) {
   const req = Readable.from(body === undefined ? [] : [Buffer.from(typeof body === 'string' ? body : JSON.stringify(body))]);
   Object.assign(req, { method, url: '/api/' + route, headers: { 'content-type': 'application/json', 'x-forwarded-for': ip, ...headers } });

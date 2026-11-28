@@ -421,6 +421,9 @@ function renderRanked() {
     });
   }
   if (!live && rankedWeek) for (const e of readRanked('sq-ranked-entries', []).filter((e) => e.week === rankedWeek.week)) button(`Receipt #${e.id}${raceBadge(e.mode)} ready · Start`, () => startRankedEntry(e), true);
+  const nextMap = MAP_BY_ID[rankedWeek?.nextMap];
+  $('rankednextmap').hidden = !nextMap;
+  $('rankednextmap').textContent = nextMap ? `Next week: ${nextMap.name}` : '';
   if (rankedWeek) {
     const races = raceList(rankedWeek); if (!races.includes(rankedMode)) rankedMode = 'normal';
     const race = raceOf(rankedWeek, rankedMode), kp = kpmRules(rankedWeek), combined = rankedWeek.rules === 'combined', two = races.length > 1;

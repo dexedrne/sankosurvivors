@@ -2620,6 +2620,10 @@ export const patterns = [
     "Ngayong linggo: {1} · {2} na paligsahan"
   ],
   [
+    "Next week: {1}",
+    "Sa susunod na linggo: {1}"
+  ],
+  [
     "This week: {1}",
     "Ngayong linggo: {1}"
   ],

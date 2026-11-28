@@ -225,7 +225,7 @@ async function handle(route, req, res, ctx) {
     // week 0 on an endless build: runs are endless and rank by time survived ('time'); 'classic' = the old 15:00 runs
     const timed = !kpm && typeof g.runSeconds === 'function' && g.runSeconds(week) > LEGACY_RUN_SECONDS;
     // the top-level fields are the Normal race, as before the Hard race (older pages read them)
-    return send(res, 200, { open: process.env.SQS_RANKED === 'on' && policy.admissionOpen, serverNow, closesAt: policy.closesAt, deadline: policy.deadline, sim: cur, week, map: mapId, endsAt: g.weekStart(week + 1), entryDmt: races.normal.entryDmt, entries: races.normal.entries, poolDmt: races.normal.poolDmt, payouts: g.RANKED.payouts, rewards: races.normal.rewards, maxEntries: g.RANKED.maxEntriesPerWallet, collect: COLLECT, rows: races.normal.rows,
+    return send(res, 200, { open: process.env.SQS_RANKED === 'on' && policy.admissionOpen, serverNow, closesAt: policy.closesAt, deadline: policy.deadline, sim: cur, week, map: mapId, nextMap: g.weekMap(week + 1), endsAt: g.weekStart(week + 1), entryDmt: races.normal.entryDmt, entries: races.normal.entries, poolDmt: races.normal.poolDmt, payouts: g.RANKED.payouts, rewards: races.normal.rewards, maxEntries: g.RANKED.maxEntriesPerWallet, collect: COLLECT, rows: races.normal.rows,
       rules: kpm ? 'combined' : timed ? 'time' : 'classic', minSeconds: kpm ? g.RANKED.minSeconds : 0, timeLimit: kpm || timed ? g.RANKED.timeLimit : 0, races }, 'no-store');
   }
   if (process.env.SQS_RANKED !== 'on') return send(res, 503, { error: 'ranked runs open soon' });

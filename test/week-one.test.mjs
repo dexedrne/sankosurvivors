@@ -14,10 +14,14 @@ test('week-one prices preserve week0 and agree in exact DMT base units',()=>{
  }
  assert.equal(rules.raceForWeek(1,'constructor'),null);
 });
-test('Apache week1 and Tutorial Island week2 overrides preserve other rotations',()=>{
+test('Ranked map overrides preserve past weeks and the rotation after Hidden Oasis',()=>{
  assert.equal(rules.weekMap(0),'greentown');assert.equal(rules.weekMap(1),'apache');
  assert.equal(rules.weekMap(2),'tutorial');
- for(const w of[3,4,5,6])assert.equal(rules.weekMap(w),rules.RANKED.maps[w%rules.RANKED.maps.length]);
+ assert.equal(rules.weekMap(3),'graves');
+ const rollover=Date.UTC(2026,10,30);
+ assert.equal(rules.weekMap(rules.weekOf(rollover-1)),'graves');
+ assert.equal(rules.weekMap(rules.weekOf(rollover)),'oasis');
+ for(const w of[5,6])assert.equal(rules.weekMap(w),rules.RANKED.maps[w%rules.RANKED.maps.length]);
 });
 test('Tutorial ranked retains regular adventurers, endless KPM and equal starts',()=>{
  const s=rules.rankedSim({week:1,mapId:rules.weekMap(1),adv:'wizard',seed:1106});

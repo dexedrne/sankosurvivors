@@ -2620,6 +2620,10 @@ export const patterns = [
     "Esta semana: {1} · competición {2}"
   ],
   [
+    "Next week: {1}",
+    "Próxima semana: {1}"
+  ],
+  [
     "This week: {1}",
     "Esta semana: {1}"
   ],

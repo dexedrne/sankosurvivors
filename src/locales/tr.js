@@ -2605,6 +2605,10 @@ export const patterns = [
     "Bu hafta: {1} · {2} yarışı"
   ],
   [
+    "Next week: {1}",
+    "Gelecek hafta: {1}"
+  ],
+  [
     "This week: {1}",
     "Bu hafta: {1}"
   ],
