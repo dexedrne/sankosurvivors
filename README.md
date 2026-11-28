@@ -18,6 +18,11 @@ Owned Bun companions use SankoQuest’s original facial expressions while catchi
 
 ## Play
 
+### Quick start for free Adventure
+
+1. Open the game and check that **Game mode** shows **Adventure**. Pick an adventurer and an unlocked map, then select **Enter the field**.
+2. Adventure is free to play and works without a wallet. Open **More → How to play** for controls, item combinations, and evolutions.
+
 Adventure and Endless can offer one rare extra weapon or passive slot from level 10 when a row is full. It adds space for a later item, once per player per run; Strength or Prayer training can bring that row to 7 slots. Each co-op teammate can earn their own, and continuing a victory as Endless retains the same run bonus.
 
 Air, Water, Earth, Fire and Void Shard passives provide bonuses to projectile speed, healing, knockback, magic damage and critical damage. Max Spells can choose one eligible Air, Water, Earth or Fire Blast with its matching shard; Void Shard, Wizard Hat or Cape unlock Void Spells. Ground Air Shards remain experience pickups.
