@@ -30,7 +30,8 @@ import { createScreenLayout } from './screen-layout.js';
 import { setupFullscreen } from './fullscreen.js';
 import { profileValue, profileBest, validProfileValue, finiteNumber } from './progress-values.js';
 import { asset, pickAssetHost, localOf, installAssetFallback } from './assets.js';
-import { createSim, step, snapshot, choose, spawnEnemy, findWalkable, reroll, skipLevel, canBanish, banish, playerStats, previewChoice, openCasket, autoChoice, merchantNear, buyMerchant, changeMerchantLoadout, FOOD, BELT_SIZE, TICK, SHRINE, SHRINES, SHRINE_PSALMS, SHRINE_PSALM_SECONDS } from './sim.js';
+import { createSim, step, snapshot, choose, spawnEnemy, findWalkable, reroll, skipLevel, canBanish, banish, playerStats, previewChoice, openCasket, autoChoice, merchantNear, buyMerchant, changeMerchantLoadout, FOOD, BELT_SIZE, TICK, SHRINE, SHRINES, SHRINE_PSALM_SECONDS } from './sim.js';
+import { SHRINE_PSALM_DISPLAY } from './shrine-psalms.js';
 import { createAudio } from './audio.js';
 import { DamageMeter } from './damage-meter.js';
 import { bindBeltItem } from './belt-input.js';
@@ -2771,7 +2772,7 @@ function updateShrineHud(view) {
   $('shrinecharge').classList.toggle('hidden', !nearest);
   if (!nearest) return;
   const percent = Math.round(Math.max(0, Math.min(1, nearest[4])) * 100);
-  const psalm = SHRINE_PSALMS[nearest[6]];
+  const psalm = SHRINE_PSALM_DISPLAY[nearest[6]];
   $('shrinename').textContent = psalm?.name || SHRINES[nearest[1]].name;
   const state = distance < SHRINE.r ? nearest[1] === 'gold' ? 'Mining' : 'Charging' : 'Step into circle';
   $('shrinestate').textContent = psalm ? `${state} · ${psalm.text}` : state;
@@ -2800,7 +2801,7 @@ function updateBeerHud() {
 }
 function updatePsalmHud() {
   const player = sim.players.find(p => p.id === PLAYER && p.alive);
-  const active = player && Object.entries(SHRINE_PSALMS).find(([id]) => player.buffs[id] > 0);
+  const active = player && Object.entries(SHRINE_PSALM_DISPLAY).find(([id]) => player.buffs[id] > 0);
   const hud = $('psalmboost');
   hud.hidden = !active;
   if (!active) return;
@@ -2907,7 +2908,7 @@ function updateHud(view) {
     else if (f.k === 'treasure') banner('Treasure goblin caught!', 1800);
     else if (f.k === 'shrine' && SHRINES[f.kind]) banner(`A ${SHRINES[f.kind].name} rose nearby: stand in its circle to charge it`, 3200);
     else if (f.k === 'shrine-done' && SHRINES[f.kind] && f.id === PLAYER) {
-      const psalm = SHRINE_PSALMS[f.psalm];
+      const psalm = SHRINE_PSALM_DISPLAY[f.psalm];
       banner(psalm ? `${psalm.name} · ${psalm.text} for ${SHRINE_PSALM_SECONDS} seconds. Health restored.` : `${SHRINES[f.kind].name}: ${SHRINES[f.kind].text}`, 3200);
     }
     else if (f.k === 'region' && sim.t > 1) banner(MAP_BY_ID[f.id].name, 1800);

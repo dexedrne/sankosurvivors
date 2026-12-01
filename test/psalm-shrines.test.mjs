@@ -16,16 +16,16 @@ function charge(options = {}) {
   return {sim, player, armor};
 }
 
-test('Adventure Prayer shrine heals and grants Harden through the existing effect timer', () => {
+test('Adventure Prayer shrine heals and grants Woven Mantle through the existing effect timer', () => {
   const {sim, player, armor} = charge();
   assert.equal(player.hp, player.maxHp);
   assert(player.inv > 2.9);
   assert.equal(playerStats(player).armor, armor + 2);
   assert(sim.fx.some(f => f.k === 'shrine-done' && f.psalm === 'harden'));
-  assert(pauseBuild(sim, player).effects.some(e => e.name === 'Harden' && e.seconds === 15));
+  assert(pauseBuild(sim, player).effects.some(e => e.name === 'Woven Mantle' && e.seconds === 15));
   for (let i = 0; i < 450; i++) step(sim);
   assert.equal(playerStats(player).armor, armor);
-  assert(!pauseBuild(sim, player).effects.some(e => e.name === 'Harden'));
+  assert(!pauseBuild(sim, player).effects.some(e => e.name === 'Woven Mantle'));
 });
 
 test('Ranked and co-op retain the original Prayer shrine reward', () => {
@@ -53,8 +53,8 @@ test('an advertised Psalm is granted on charge and replaces a previous Psalm', (
   applyBlessing(sim, player, 'mysticLore');
   assert.equal(player.buffs.greaterMight, 0);
   const active = pauseBuild(sim, player).effects;
-  assert(active.some(e => e.name === 'Mystic Lore' && e.seconds === 15 && e.icon.endsWith('/mystic-lore.png')));
-  assert(!active.some(e => e.name === 'Greater Might'));
+  assert(active.some(e => e.name === 'Kindled Sigil' && e.seconds === 15 && e.icon.endsWith('/mystic-lore.png')));
+  assert(!active.some(e => e.name === 'Hammer Grip'));
 });
 
 test('offensive Psalms boost only their intended weapon styles', () => {

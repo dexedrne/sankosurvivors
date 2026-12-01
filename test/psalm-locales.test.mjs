@@ -1,16 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {translateText} from '../src/i18n.js';
-import {SHRINE_PSALMS,SHRINE_PSALM_SECONDS} from '../src/sim.js';
+import {SHRINE_PSALM_SECONDS} from '../src/sim.js';
+import {SHRINE_PSALM_DISPLAY} from '../src/shrine-psalms.js';
 
 const names = {
- es:['Endurecer','Potencia superior','Saber místico'],
- fil:['Tibay','Higit na Lakas','Kaalamang Mistiko'],
- tr:['Sertleşme','Üstün Kudret','Mistik Bilgi']
+ es:['Manto tejido','Empuñadura de martillo','Sello encendido'],
+ fil:['Hinabing Balabal','Hawak ng Martilyo','Nagliyab na Sagisag'],
+ tr:['Dokuma Manto','Çekiç Tutuşu','Tutuşmuş Mühür']
 };
 for (const [lang,localized] of Object.entries(names)) {
  test(`Psalm HUD, shrine prompt, and completion message translate in ${lang}`,()=>{
-  for (const [index,psalm] of Object.values(SHRINE_PSALMS).entries()) {
+  for (const [index,psalm] of Object.values(SHRINE_PSALM_DISPLAY).entries()) {
    const tr=source=>translateText(source,lang);
    assert.equal(tr(psalm.name),localized[index]);
    assert.notEqual(tr(psalm.text),psalm.text);
