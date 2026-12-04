@@ -1896,9 +1896,10 @@ function showCoopRoom(room) {
   $('coopready').textContent = me.ready ? 'Not ready' : 'Ready'; $('coopready').setAttribute('aria-pressed', String(me.ready));
   $('coopgo').classList.toggle('hidden', room.you !== 'p1'); $('coopgo').disabled = room.members.length !== 2 || !room.members.every(m => m.ready && m.connected);
 }
-function coopLoadout() {
+function coopLoadout(roomMap) {
   const gear = getGear(), levels = getGearLv();
-  return { name:$('coopname').value.trim().slice(0,16) || 'Adventurer', adv:selAdv, meta:getSkills(), gear, gearLv:Object.fromEntries(Object.values(gear).filter(n => levels[n]).map(n => [n,levels[n]])), cleared:[...clearedMaps()].filter(id => Object.hasOwn(MAP_BY_ID,id)) };
+  // A relay built before Winter Cave refuses a loadout that names it, so name it only when creating a Winter Cave room.
+  return { name:$('coopname').value.trim().slice(0,16) || 'Adventurer', adv:selAdv, meta:getSkills(), gear, gearLv:Object.fromEntries(Object.values(gear).filter(n => levels[n]).map(n => [n,levels[n]])), cleared:[...clearedMaps()].filter(id => Object.hasOwn(MAP_BY_ID,id) && (id !== 'winter-cave' || roomMap === id)) };
 }
 function openCoop() {
   if (selVariant === 'castle') { banner('Castle Defence is solo only. Choose another mode for co-op.', 3500); return; }
@@ -1957,7 +1958,7 @@ function openCoop() {
   coop = c;
 }
 $('coopbtn').onclick = openCoop;
-$('coopcreate').onclick = () => { if (!coop?.create({map:selMap,hard:hardOn,endless:selVariant==='fun'||endlessOn,...(selVariant!=='normal'?{variant:selVariant,...(selVariant==='boss'?{trialBoss}: {})}:{})},coopLoadout())) $('coopstatus').textContent = 'Check your name, map and adventurer selection.'; };
+$('coopcreate').onclick = () => { if (!coop?.create({map:selMap,hard:hardOn,endless:selVariant==='fun'||endlessOn,...(selVariant!=='normal'?{variant:selVariant,...(selVariant==='boss'?{trialBoss}: {})}:{})},coopLoadout(selMap))) $('coopstatus').textContent = 'Check your name, map and adventurer selection.'; };
 $('coopjoin').onclick = () => { if (!coop?.join($('coopinvite').value,coopLoadout())) $('coopstatus').textContent = 'Enter the six-character invite code.'; };
 $('coopready').onclick = () => { const room = coop?.room, me = room?.members.find(m => m.id === room.you); if (me) coop.ready(!me.ready); };
 $('coopgo').onclick = () => { if (!coop?.start({ground:runGround() ? groundHash(runGround()) : '0',seed:crypto.getRandomValues(new Uint32Array(1))[0]})) $('coopstatus').textContent = coopText('invalidStart'); };

@@ -26,8 +26,21 @@ test('actual guest GP calculation uses its own kills, coins and alch',()=>{
  const calculate=Function('PLAYER','playerStats','phaseCoins',`const savedPass=()=>null,DMT_COIN_BONUS=.25;const casualRun=null;${source('function runCoinOptions(', 'function cardImage(')};return runCoins;`)('p2',playerStats,phaseCoins);assert.equal(calculate(sim),14);assert.equal(calculate(sim,true),134);
 });
 test('public lobby loadout sends only worn reinforcement levels and known cleared maps',()=>{
- const make=Function('MAP_BY_ID',`const selAdv='ranger',runAdv=()=>({id:'ranger'}),getGear=()=>({head:'Bronze Helmet'}),getGearLv=()=>({'Bronze Helmet':1,'Runite Helmet':3}),getSkills=()=>({combat:2}),clearedMaps=()=>new Set(['greentown','future-zone']),$=()=>({value:' Guest fixture '});${source('function coopLoadout()', 'function openCoop()')};return coopLoadout;`)({greentown:{}});
+ const make=Function('MAP_BY_ID',`const selAdv='ranger',runAdv=()=>({id:'ranger'}),getGear=()=>({head:'Bronze Helmet'}),getGearLv=()=>({'Bronze Helmet':1,'Runite Helmet':3}),getSkills=()=>({combat:2}),clearedMaps=()=>new Set(['greentown','future-zone']),$=()=>({value:' Guest fixture '});${source('function coopLoadout(', 'function openCoop()')};return coopLoadout;`)({greentown:{}});
  assert.deepEqual(make(),{name:'Guest fixture',adv:'ranger',gear:{head:'Bronze Helmet'},gearLv:{'Bronze Helmet':1},meta:{combat:2},cleared:['greentown']});
+});
+test('a Winter Cave clear reaches the relay only when creating a Winter Cave room',()=>{
+ // A relay built before Winter Cave refuses a whole loadout that names it, and a joiner can still have Winter Cave selected.
+ const send=selMap=>{
+  const sent={},nodes={};
+  const $=id=>nodes[id]??={value:id==='coopname'?'Guest':'ABC123',textContent:''};
+  Function('MAP_BY_ID','selMap','coop','$',`const selAdv='ranger',selVariant='normal',hardOn=false,endlessOn=false,trialBoss=undefined,getGear=()=>({}),getGearLv=()=>({}),getSkills=()=>({}),clearedMaps=()=>new Set(['greentown','winter-cave']);${source('function coopLoadout(', 'function openCoop()')};${source("$('coopcreate').onclick", "$('coopready').onclick")}`)(
+   {greentown:{},'winter-cave':{}},selMap,{create:(_,loadout)=>sent.create=loadout,join:(_,loadout)=>sent.join=loadout},$);
+  $('coopcreate').onclick();$('coopjoin').onclick();
+  return [sent.create.cleared,sent.join.cleared];
+ };
+ assert.deepEqual(send('greentown'),[['greentown'],['greentown']]);
+ assert.deepEqual(send('winter-cave'),[['greentown','winter-cave'],['greentown']]);
 });
 test('lobby entry refuses active play, recovery, pending payments and an outstanding wallet operation',()=>{
  for(const [mode,canReload,pending]of[['play',true,false],['recovery',true,false],['title',false,false],['title',true,true]]){
@@ -49,7 +62,7 @@ test('guest minimap keeps itself centred and marks the other adventurer',()=>{
  const draw=Function('mmx','drawStormMinimap',`const PLAYER='p2',sim={coop:true,map:{r:1000}},mmImg={src:'fixture'},mm={width:100},renderer={getYaw:()=>0},ENEMIES={};${source('function drawMinimap(', '// ---- main loop')};return drawMinimap;`)(ctx,drawStormMinimap);draw(view);assert(arcs.some(a=>a.x===-24&&a.z===-24&&a.color==='#69c8ff'));
 });
 test('joining another map keeps the selected ordinary adventurer until the room applies its own forced rules',()=>{
- const make=Function('MAP_BY_ID',`const selAdv='wizard',runAdv=()=>({id:'alex'}),getGear=()=>({head:'Bronze Helmet'}),getGearLv=()=>({'Bronze Helmet':1}),getSkills=()=>({}),clearedMaps=()=>new Set(),$=()=>({value:'Guest'});${source('function coopLoadout()', 'function openCoop()')};return coopLoadout;`)({greentown:{}});const me=make();assert.equal(me.adv,'wizard');assert.deepEqual(me.gear,{head:'Bronze Helmet'});
+ const make=Function('MAP_BY_ID',`const selAdv='wizard',runAdv=()=>({id:'alex'}),getGear=()=>({head:'Bronze Helmet'}),getGearLv=()=>({'Bronze Helmet':1}),getSkills=()=>({}),clearedMaps=()=>new Set(),$=()=>({value:'Guest'});${source('function coopLoadout(', 'function openCoop()')};return coopLoadout;`)({greentown:{}});const me=make();assert.equal(me.adv,'wizard');assert.deepEqual(me.gear,{head:'Bronze Helmet'});
 });
 
 test('a cancelled world load must settle before another co-op lobby can start',()=>{
