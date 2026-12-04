@@ -53,7 +53,7 @@ function queuePageReload(text, delay) {
 
 export function transformMain(source) {
   let s = source;
-  for (const file of ['run-stats','run-stats-client','coop-client', 'coop-revive-ui', 'ranked', 'ranked-play', 'ranked-client', 'ranked-entry-price', 'ranked-clock', 'ranked-clock-client', 'prize-display', 'config', 'dmt', 'cloud', 'swap', 'swap-planner', 'wallet-connect', 'wallet', 'bun-companions']) {
+  for (const file of ['run-stats','run-stats-client','coop-client', 'coop-revive-ui', 'ranked', 'ranked-play', 'ranked-client', 'ranked-receipts', 'ranked-entry-price', 'ranked-clock', 'ranked-clock-client', 'prize-display', 'config', 'dmt', 'cloud', 'swap', 'swap-planner', 'wallet-connect', 'wallet', 'bun-companions']) {
     const re = new RegExp(`^import .+ from './${file}\\.js';\\n`, 'm');
     assert.ok(re.test(s), `Expected import ${file}`); s = s.replace(re, '');
   }
@@ -84,7 +84,7 @@ export function transformMain(source) {
   s = once(s, "  view.alpha = sim.coop ? (mode === 'play' ? coop?.run?.renderAlpha ?? 0 : 0) : Math.min(1, Math.max(0, acc / TICK)); // Co-op has its own confirmed-step clock; only solo advances acc.", "  view.alpha = Math.min(1, Math.max(0, acc / TICK)); // The solo edition uses its simulation accumulator.");
   s = between(s, 'function queuePageReload(', '// ---- quests', reload);
   s = once(s, '  syncTitleNames();\n');
-  s = once(s, 'async function startRun(live = null)', 'async function startRun()');
+  s = once(s, 'async function startRun(live = null, practice = null)', 'async function startRun()');
   s = between(s, '  if (!live?.run', '    preloadIcons(', `  if (titleProgressPending) syncTitleProgress();
   cancelPendingLoads(); runStarting = true;
   try {
@@ -93,20 +93,24 @@ export function transformMain(source) {
   s = once(s, 'let runTicket = null;\n');
   s = between(s, '// Web telemetry uses independent storage;', 'function runGround() {');
   s = once(s, '  if(!wasRanked)retainRunStats(sim,p);\n');
-  s = once(s, "    if (!isRanked) { casualRun = { sim, baseline: null, normalCommitted: false, phase: 'playing' }; startStatsSession(casualRun); }", "    casualRun = { sim, baseline: null, normalCommitted: false, phase: 'playing' };");
+  s = once(s, "    if (!isRanked && !practice) { casualRun = { sim, baseline: null, normalCommitted: false, phase: 'playing' }; startStatsSession(casualRun); }", "    casualRun = { sim, baseline: null, normalCommitted: false, phase: 'playing' };");
   s = between(s, '    // Website submission;', '    // End website submission.');
   s = once(s, '    runTicket = session.endlessTicket || null;\n');
-  s = once(s, 'MAP_BY_ID[isRanked ? live.map : selMap]', 'MAP_BY_ID[selMap]');
-  s = once(s, 'isRanked || forced ? {} : getGear()', 'forced ? {} : getGear()');
+  s = once(s, 'MAP_BY_ID[isRanked ? live.map : practice?.mapId ?? selMap]', 'MAP_BY_ID[selMap]');
+  s = once(s, 'if (practice) await loadRunMap(map);\n      else await pickMap(map.id);', 'await pickMap(map.id);');
+  s = once(s, 'isRanked || practice || forced ? {} : getGear()', 'forced ? {} : getGear()');
   s = between(s, '    if (isRanked) {\n      const restored', '    } else sim = createSim');
   s = once(s, '    } else sim = createSim', '    sim = createSim');
   s = between(s, "    $('quit').disabled = isRanked;", '    const goalText', `    $('quit').disabled = false; $('quit').textContent = 'Quit run'; pendingUse = null; slowmo = 0;
     runBest = sim.variant ? null : profileBest(getBests()[bestKey(sim)]); passedBest = false;
 `);
   s = once(s, "isRanked && sim.endless ? `: endless, scored by ${kpmWeek(liveRace(live).week) ? 'kills + seconds survived' : 'time survived'}. The hunt is over at ${fmtT(sim.endAt)}` : !isRanked && endlessOn ? ''", "endlessOn ? ''");
+  s = once(s, 'practice ? `Ranked practice · ${map.name}` : ');
   s = once(s, "${isRanked ? `Ranked ·${sim.hard ? ' Hard ·' : ''}` : endlessOn ? 'Endless' : 'Survive'}", "${endlessOn ? 'Endless' : 'Survive'}");
   s = once(s, '${!isRanked && hardOn', '${hardOn');
   s = once(s, ' * (savedPass() ? 1 + DMT_COIN_BONUS : 1)', '');
+  s = between(s, '  // Ranked practice result', '  // End Ranked practice result.');
+  s = once(s, '  // End Ranked practice result.\n');
   s = once(s, '  const wasRanked = !!rankedRun;\n');
   s = once(s, '  const cutoff = !!rankedRun?.cutoff;\n');
   s = once(s, "cutoff ? 'The ranked week has ended. Your earned score is being checked.' : ");
@@ -129,7 +133,10 @@ export function transformMain(source) {
   s = once(s, '  enforceRankedDeadline();\n');
   s = once(s, '  syncRankedClock();\n');
   s = once(s, "const MENU_SCREENS = ['modemenu', 'coop', 'cloudpick', 'wallet', 'ranked', 'dmt', 'tip', 'bug', 'board', 'settings', 'updates', 'skills', 'gear', 'quests', 'guide', 'pets', 'more', 'upgrades', 'merchant'];", "const MENU_SCREENS = ['modemenu', 'board', 'settings', 'updates', 'skills', 'gear', 'quests', 'guide', 'pets', 'more', 'upgrades', 'merchant'];");
-  s = once(s, "$('again').onclick = () => { if (lastRun?.coop) { toMenu(); openCoop(); } else if (lastRun && lastRun.ranked) { toMenu(); openRanked(); } else startRun(); };", "$('again').onclick = startRun;");
+  s = between(s, "$('again').onclick =", "; $('resume').onclick", "$('again').onclick = startRun");
+  s = once(s, "    if (mode === 'end' && lastRun?.practice) $('again').click(); else startRun();", '    startRun();');
+  s = once(s, "if (lastRun?.practice) $('again').click(); else startRun();", 'startRun();');
+  s = once(s, "  if (sim.practice && $('modeprogress').textContent !== 'Ranked practice') $('modeprogress').textContent = 'Ranked practice';\n");
   const quitStart=s.indexOf('let quitTarget = null;'),quitEnd=s.indexOf('function pause(on)',quitStart);
   assert.ok(quitStart>=0&&quitEnd>quitStart,'Expected quit confirmation helpers');
   const quitHelpers=s.slice(quitStart,quitEnd);
@@ -211,7 +218,7 @@ export function transformHtml(source) {
   let s = source;
   s = s.replace(/^.*(?:rel="manifest"|apple-touch-icon|og:|twitter:|rel="canonical").*\n/gm, '');
   s = s.replaceAll('href="/assets/', 'href="./assets/');
-  for (const id of ['coopbtn', 'cooprevive', 'coopwait', 'cooppause', 'walletchip', 'dmtchip', 'rankedbtn', 'tipwrap', 'updatebtn', 'bugbtn2', 'dmtbtn', 'bugbtn', 'installbtn', 'endlb', 'rankedresult', 'rankedretry', 'sharex', ...excluded.filter(id => id !== 'cloudpick'), 'walletlink', 'cloudpick', 'guide-ranked', 'guide-cloud', 'petbuns', 'racersportal', 'racersbtn']) s = removeElement(s, id);
+  for (const id of ['coopbtn', 'cooprevive', 'coopwait', 'cooppause', 'walletchip', 'dmtchip', 'rankedbtn', 'tipwrap', 'updatebtn', 'bugbtn2', 'dmtbtn', 'bugbtn', 'installbtn', 'endlb', 'rankedresult', 'rankedretry', 'practicerecap', 'sharex', ...excluded.filter(id => id !== 'cloudpick'), 'walletlink', 'cloudpick', 'guide-ranked', 'guide-cloud', 'petbuns', 'racersportal', 'racersbtn']) s = removeElement(s, id);
   s = s.replaceAll('<p class="rankedpause dim hidden" role="timer" aria-live="off"></p>', '');
   s = s.replace(/<p class="rankedmovement dim">[^<]*<\/p>/g, '<p class="dim">Tumble with Space, controller A, or the Tumble button. Cross reachable low fences; buildings stay solid.</p>');
   s = s.replaceAll('Submit score &amp; continue as Endless', 'Continue as Endless').replaceAll('Continue without confirmed score', 'Continue as Endless');

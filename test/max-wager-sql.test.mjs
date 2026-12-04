@@ -68,6 +68,7 @@ test('SQL25 admits exactly 100 DMT in week 2 under the existing reward policy',{
  try{
   const load=async n=>db.exec(await readFile(new URL(`../tools/supabase/update${n}.sql`,import.meta.url),'utf8'));
   for(const n of [19,20,21,23,24])await load(n);
+  await db.exec("create or replace function pg_catalog.now() returns timestamptz language sql stable as $$select '2026-11-20T12:00:00Z'::timestamptz$$; create or replace function pg_catalog.clock_timestamp() returns timestamptz language sql volatile as $$select now()$$;");
   const gate=()=>rpc('sqs_ranked_can_enter_v2',{p_server_key:'server-key',p_wallet:a,p_week:2,p_ip_hash:a,p_max:100, p_mode:'normal'});
   const enter=(paid,mode='normal',week=2)=>rpc('sqs_ranked_enter_v2',{p_server_key:'server-key',p_tx:'0x'+'e'.repeat(64),p_wallet:a,p_week:week,p_ip_hash:a,p_paid:String(paid),p_seed:1,p_max:100,p_mode:mode});
   assert.equal((await gate()).entry_100,false);

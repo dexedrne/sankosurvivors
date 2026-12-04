@@ -85,7 +85,7 @@ function menu(mode = 'title', { endedAt = performance.now() - 1e6 } = {}) {
   $(mode).classList.remove('hidden');
   const app = Function('$', 'addEventListener', 'document', 'initialMode', 'onWallet', 'walletRevision', 'endInputOpen', 'endKeyOpen', 'endedAt', `
     let endShownAt=endedAt;
-    let mode=initialMode, started=0, connected=0, mobileModal=false, petViewer=null, petViewDrag=null;
+    let mode=initialMode, lastRun=null, started=0, connected=0, mobileModal=false, petViewer=null, petViewDrag=null;
     const walletModalOpen=()=>mobileModal;
     const keys=new Set(), startRun=()=>{started++;}, pause=on=>{mode=on?'pause':'play';};
     $('start').onclick=startRun; $('again').onclick=startRun;

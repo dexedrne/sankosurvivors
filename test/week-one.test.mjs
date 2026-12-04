@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import * as rules from '../src/ranked.js';
-import {createSim,spawnEnemy,step,TICK} from '../src/sim.js';
+import {createSim,spawnEnemy,step,TICK,walkable} from '../src/sim.js';
 import {MAP_BY_ID} from '../src/content.js';
 import {quoteDmt,checkBuilt,buyDmt} from '../src/swap.js';
 import {connect,disconnect} from '../src/wallet.js';
@@ -21,7 +21,30 @@ test('Ranked map overrides preserve past weeks and the rotation after Hidden Oas
  const rollover=Date.UTC(2026,10,30);
  assert.equal(rules.weekMap(rules.weekOf(rollover-1)),'graves');
  assert.equal(rules.weekMap(rules.weekOf(rollover)),'oasis');
- for(const w of[5,6])assert.equal(rules.weekMap(w),rules.RANKED.maps[w%rules.RANKED.maps.length]);
+ assert.equal(rules.weekMap(rules.weekOf(Date.UTC(2026,11,7))),'winter-cave');
+ for(const w of[6,7,8])assert.equal(rules.weekMap(w),rules.RANKED.maps[w%rules.RANKED.maps.length]);
+});
+test('winter Ranked uses the same connected cavern floor for browser and verifier',()=>{
+ const options={week:5,mapId:'winter-cave',adv:'wizard',seed:1207};
+ const browser=rules.rankedSim({...options,ground:{n:512,cell:true,blocked:new Uint8Array(512*512)}});
+ const verifier=rules.rankedSim(options);
+ assert.equal(browser.ground,verifier.ground);
+ assert.deepEqual(browser.players[0].gear,{});
+ assert.deepEqual(browser.map.pool.map(e=>e.type),['cavespider','spider','pspider','wight','yeti']);
+ assert.equal(browser.map.bosses[0].type,'colossus');
+ assert.equal(walkable(browser,32,40),true);
+ assert.equal(walkable(browser,32,32),false);
+ assert.equal(walkable(browser,64,32),false);
+ const {n,blocked}=browser.ground, seen=new Set([40*n+32]), pending=[...seen];
+ for(let i=0;i<pending.length;i++){
+  for(const k of[pending[i]-1,pending[i]+1,pending[i]-n,pending[i]+n]){
+   if(blocked[k]!==0||seen.has(k))continue;
+   seen.add(k);pending.push(k);
+  }
+ }
+ assert.equal(seen.size,1903);
+ assert.ok(seen.has(17*n+45)); // Both chambers connect through the eastern passage.
+ assert.equal(seen.size,blocked.filter(b=>b===0).length);
 });
 test('Tutorial ranked retains regular adventurers, endless KPM and equal starts',()=>{
  const s=rules.rankedSim({week:1,mapId:rules.weekMap(1),adv:'wizard',seed:1106});

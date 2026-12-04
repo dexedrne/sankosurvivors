@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import * as content from '../src/content.js';
+import {rankedPoints} from '../src/ranked.js';
 import {createSim,playerStats} from '../src/sim.js';
 import {captureRunBuild} from '../src/run-build.js';
 import {createCloud,betterRun,SAVE_KEYS} from '../src/cloud.js';
@@ -17,7 +18,7 @@ const best=main.slice(main.indexOf('const bestKey = '),main.indexOf('function sh
 const finish=main.slice(main.indexOf('function runCoinOptions('),main.indexOf('function cardImage('))+main.slice(main.indexOf('function endRun()'),main.indexOf('function toMenu()'));
 const persist=main.slice(main.indexOf('function persistRanked()'),main.indexOf('setInterval(() => { if (rankedPlaying())'));
 const flush=async()=>{for(let i=0;i<30;i++)await Promise.resolve();};
-function fixture(t,{cloudOn=true,ranked=false,coopPlay=false,outcome='win',responses=[],storageFault=null,continuePlay=false}={}){
+function fixture(t,{cloudOn=true,ranked=false,coopPlay=false,practice=false,outcome='win',responses=[],storageFault=null,continuePlay=false}={}){
  const previous=globalThis.localStorage,store=new Map(Object.entries({'sq-coins':'100','sq-bank':J(['Bronze Helmet']),'sq-stats':J({kills:299,'kills.goblin':299}),'sq-gear-reset1':'1'})),calls=[],notes=[],nodes=new Map();let submissions=0;
  if(cloudOn){store.set('sq-cloud',J({a:'0x'+'1'.repeat(40),key:'fixture-session',rev:1}));store.set('sq-cloud-base',J(Object.fromEntries(SAVE_KEYS.filter(k=>store.has(k)).map(k=>[k,store.get(k)]))));}
  let armed=false;const denied=(action,k)=>armed&&storageFault?.(action,k);
@@ -28,9 +29,10 @@ function fixture(t,{cloudOn=true,ranked=false,coopPlay=false,outcome='win',respo
   const next=responses.shift();if(next instanceof Error)throw next;
   return typeof next==='function'?await next(body):new Response(J(next||{ok:true,rev:body.rev+1}));
  });
- const $=id=>{if(!nodes.has(id)){const classes=new Set(['hidden']);nodes.set(id,{textContent:'',innerHTML:'',disabled:false,focus(){},classList:{contains:c=>classes.has(c),add:c=>classes.add(c),remove:c=>classes.delete(c),toggle:(c,on)=>on?classes.add(c):classes.delete(c)}});}return nodes.get(id);};
+ const $=id=>{if(!nodes.has(id)){const classes=new Set(['hidden']);nodes.set(id,{textContent:'',innerHTML:'',disabled:false,focus(){},before(){},classList:{contains:c=>classes.has(c),add:c=>classes.add(c),remove:c=>classes.delete(c),toggle:(c,on)=>on?classes.add(c):classes.delete(c)}});}return nodes.get(id);};
  const sim=createSim({seed:7,map:content.MAP_BY_ID.greentown,...(coopPlay?{coop:true,players:[{id:'p1'},{id:'p2'}]}:{})});Object.assign(sim,{over:outcome,t:600,kills:6,bossKills:0,evolves:0,loot:['Bronze Helmet','Iron Helmet'],alched:[],killsByType:{goblin:6}});Object.assign(sim.players[0],{coins:2,alch:7});if(coopPlay)Object.assign(sim.players[1],{kills:3,killsByType:{goblin:3},loot:['Iron Helmet'],alched:[],coins:4,alch:9});
- const app=Function('content','sim','$','captureRunBuild','createCloud','betterRun','profileValue','profileBest','finiteNumber','playerStats','writeRanked','SAVE_KEYS','note','submit','prepareRunRewards','saveRunProgress','recoverRunProgress','recoverProgressImport','continuation',`
+ if(practice) { sim.practice={week:4}; sim.hurtBy={contact:80,slam:12}; }
+ const app=Function('rankedPoints','content','sim','$','captureRunBuild','createCloud','betterRun','profileValue','profileBest','finiteNumber','playerStats','writeRanked','SAVE_KEYS','note','submit','prepareRunRewards','saveRunProgress','recoverRunProgress','recoverProgressImport','continuation',`
   const {MAPS,MAP_BY_ID,ADVENTURER_BY_ID,GEAR,GEAR_SLOTS,GEAR_MAX_LV,clampSkills,ADVENTURERS,QUESTS,WEAPONS,isWeaponItem}=content,params=new URLSearchParams();
   ${profile}
   ${best}
@@ -52,7 +54,7 @@ function fixture(t,{cloudOn=true,ranked=false,coopPlay=false,outcome='win',respo
   ${finish}
   ${main.slice(main.indexOf('async function startRun('),main.indexOf('let bannerT ='))}
   return{startRun,endRun,continueAfterScore,cloud,save,setBusy(v){rankedBusy=v;},lock(fn){navigator.locks={request:fn};},wallet(v){walletOpen=v;},forgetRanked(){rankedRun=rankedRec=null;},state:()=>({mode,lastRun,casualRun,build:finishedBuilds.get(lastRun)}),mode:v=>mode=v};
- `)(content,sim,$,captureRunBuild,createCloud,betterRun,profileValue,profileBest,finiteNumber,playerStats,writeRanked,SAVE_KEYS,text=>notes.push(text),()=>submissions++,prepareRunRewards,saveRunProgress,recoverRunProgress,recoverProgressImport,continuation);
+ `)(rankedPoints,content,sim,$,captureRunBuild,createCloud,betterRun,profileValue,profileBest,finiteNumber,playerStats,writeRanked,SAVE_KEYS,text=>notes.push(text),()=>submissions++,prepareRunRewards,saveRunProgress,recoverRunProgress,recoverProgressImport,continuation);
  return{app,store,sim,$,calls,notes,submissions:()=>submissions,flush,arm:()=>armed=true,restore:()=>armed=false,end:()=>app.endRun()};
 }
 for(const key of ['sq-coins','sq-bank','sq-stats','sq-quests'])test(`failed completed-run ${key} write cannot silently upload partial rewards`,async t=>{
@@ -128,4 +130,18 @@ test('actual normal finish and continued Endless finish bank only new progress t
  f.arm();f.end();assert.equal(f.app.state().mode,'recovery');f.restore();await f.$('progressretry').onclick();await f.flush();
  assert.equal(f.app.state().mode,'end');assert.equal(Number(f.store.get('sq-coins'))-initial,6);assert.equal(JSON.parse(f.store.get('sq-stats')).kills,311);assert.equal(f.app.state().lastRun.ticket,'child');assert.equal(f.app.state().lastRun.t,920);assert.equal(f.app.state().lastRun.kills,12);
  const best=JSON.parse(f.store.get('sq-bests'));assert.equal(best['greentown:n:r'].t,600);assert.equal(best['greentown:n:e'].t,920);
+});
+
+test('Ranked practice shows a death recap without awarding progress or uploading a score', async t => {
+ const f = fixture(t, { practice: true, outcome: 'dead' }), before = new Map(f.store);
+ f.end();
+ await f.flush();
+ assert.match(f.$('endtitle').textContent, /Ranked practice/);
+ assert.match(f.$('endtext').textContent, /606 points/);
+ assert.match(f.$('practicerecap').textContent, /Enemy contact.*80/);
+ assert.equal(f.$('again').textContent, 'Retry practice');
+ assert.equal(f.$('endlb').classList.contains('hidden'), true);
+ assert.equal(f.submissions(), 0);
+ assert.equal(f.calls.length, 0);
+ assert.deepEqual(f.store, before);
 });

@@ -1122,7 +1122,8 @@ body.ds-layout #cooprevive { position:fixed; bottom:calc(112px + env(safe-area-i
 #ranked .rankedfields input, #ranked .rankedfields select { width:100%; min-width:0; min-height:44px; }
 #ranked .rankedfooter { min-width:0; }
 #ranked .rankedfooter>button { min-height:44px; }
-#rankedenter { width:100%; margin:4px 0 0; }
+#rankedenter, #rankedpractice { width:100%; margin:4px 0 0; }
+#practicerecap:empty { display:none; }
 #ranked .rankedack { min-height:44px; }
 @media (orientation:landscape) and (min-width:700px) {
  #ranked .panel { width:min(960px,96vw); max-width:96vw; height:calc(100dvh - 24px); display:grid; grid-template-rows:auto minmax(0,1fr) auto; gap:8px; overflow:hidden; }

@@ -57,6 +57,7 @@ export const ENEMIES = {
   scorpion:  { name: 'Scorpion',     model: 'mobs/Scorpion.glb',                 h: 1.1, r: 0.7, hp: 30,  speed: 2.8, dmg: 10, xp: 3, walk: 'Walk', idle: 'Idle' },
   spider:    { name: 'Giant Spider', model: 'mobs/Spider.glb',                   h: 0.77, r: 0.8, hp: 40,  speed: 3.0, dmg: 11, xp: 4, walk: 'walk', idle: 'idle' },
   jspider:   { name: 'Jungle Spider',model: 'mobs/Spider2.glb',                  h: 0.75, r: 0.8, hp: 55,  speed: 3.2, dmg: 13, xp: 5, walk: 'walk', idle: 'idle' },
+  cavespider:{ name: 'Cave Spider', model: 'mobs/Spider.glb',                   h: 0.56, r: 0.5, hp: 8,   speed: 2.45, dmg: 4, xp: 2, walk: 'walk', idle: 'idle' },
   pspider:   { name: 'Plasma Spider',model: 'mobs/Spider3.glb',                  h: 0.75, r: 0.9, hp: 80,  speed: 3.4, dmg: 16, xp: 7, walk: 'walk', idle: 'idle' },
   slimer:    { name: 'Slimer',       model: 'mobs/snail/Slimer.glb',             h: 2.1, r: 1.3, hp: 60,  speed: 1.8, dmg: 12, xp: 5, walk: 'walk', idle: 'idle' },
   dwarf:     { name: 'Frost Dwarf',  model: 'mobs/snow_biome/dwarf.glb',         h: 1.5, r: 0.6, hp: 70,  speed: 2.8, dmg: 14, xp: 6, walk: 'walk', idle: 'idle' },
@@ -610,6 +611,16 @@ export const MAPS = [
     retire: { scorpion: 300, jspider: 420 },
     events: ['ambush', 'swarm', 'treasure', 'ambush'], // alligators and slimers out of the pools
     bosses: [{ t: 210, type: 'giant' }, { t: 450, type: 'reaper' }, { t: 720, type: 'colossus' }],
+  },
+  {
+    id: 'winter-cave', name: 'Winter Cave', special: true, under: true,
+    blurb: 'An ice cavern beyond the Hidden Oasis. Survive the frost wights and the Rime Colossus.',
+    cx: 32, cz: 40, r: 1000, sky: 0x13243a, fog: 0x13243a, light: 1, music: 'boss',
+    length: RUN_LENGTH, finalBoss: 'colossus',
+    pool: [P(0, 'cavespider', 12), P(70, 'spider', 3), P(145, 'pspider', 4), P(SNOW_WAVE_AT, 'wight', 5), P(420, 'yeti', 3)],
+    retire: { cavespider: SNOW_WAVE_AT, spider: 475 },
+    events: ['blizzard', 'swarm', 'treasure', 'blizzard'],
+    bosses: [{ t: 450, type: 'colossus' }, { t: 660, type: 'colossus' }],
   },
   {
     id: 'tutorial', name: 'Tutorial Island', special: true, forceAdv: 'alex', blurb: 'Where every adventurer washes up. You play as Alex. A gentler ten minutes, open from the start.',

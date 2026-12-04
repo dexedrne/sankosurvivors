@@ -10,6 +10,7 @@ import {
 import { MERCHANT, merchantEligible, merchantStock, merchantLoadoutOptions, merchantServicePrices } from './merchant.js';
 import { phaseCoins, continuationBaseline } from './casual-continuation.js';
 import { groundHash } from './ground-pack.js';
+import { WINTER_GROUND } from './winter-cave.js';
 import { tavernGround, wallSegmentClear } from './tavern-walls.js';
 import { extraStorms, stormView } from './weather.js';
 import { VARIANTS, TRIAL_BOSSES, BOSS_KIT, RAID_DURATION, RAID_WAVES, WISE_OLD_MAN, CASTLE, CASTLE_WAVE } from './game-modes.js';
@@ -72,7 +73,8 @@ export function createSim({ seed = 1, players = [{ id: 'p1', name: 'Adventurer' 
     if (variant === 'boss') { meta = {}; players = players.map(p => ({ id: p.id, name: p.name, adv: BOSS_KIT.adv })); }
   }
   if (coop && (ranked || pace !== 2 || players.length !== 2)) throw Error('Co-op requires two casual pace2 players.');
-  if (pace >= 2) { ground = pastureGround(tavernGround(ground)); if (map.id === 'oasis') ground = oasisGround(ground); }
+  if (map.id === 'winter-cave') ground = WINTER_GROUND;
+  else if (pace >= 2) { ground = pastureGround(tavernGround(ground)); if (map.id === 'oasis') ground = oasisGround(ground); }
   meta = clampSkills(meta);
   const rng = mulberry32(seed);
   const rankedShop = ranked && pace === 2 && !coop && players.length === 1 && rankedMerchant === true;

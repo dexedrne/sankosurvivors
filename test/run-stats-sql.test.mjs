@@ -51,3 +51,17 @@ test('SQL22 versioned finish saves verified builds atomically and cannot reject 
   await finish(103,null);assert.equal((await db.query('select verdict from sqs_ranked_entries where id=103')).rows[0].verdict,'ok');
  }finally{await db.close();}
 });
+
+test('SQL27 accepts Winter Cave scores and ranked run stats without loosening validation',{skip:!process.env.SQS_PGLITE},async()=>{
+ const {db,rpc}=await setup();try{
+  const run={...data(),kind:'ranked',map:'winter-cave',week:5,won:false,endless:true};
+  const valid=async d=>(await db.query('select sqs_run_stats_valid($1::jsonb) as valid',[JSON.stringify(d)])).rows[0].valid;
+  assert.equal(await valid(run),false);
+  const migration=await readFile(new URL('../tools/supabase/update27.sql',import.meta.url),'utf8');
+  await db.exec(migration);await db.exec(migration);
+  assert.equal(await valid(run),true);
+  assert.equal(await valid({...run,map:'unknown'}),false);
+  const score=await rpc('sqs_submit_score',{p_ip:'fixture-ip',p_map:'winter-cave',p_name:'fixture',p_t:900,p_kills:100,p_level:10,p_adv:'adventurer',p_won:true,p_hard:false,p_ticket:'winter-cave-test',p_server_key:'server-key',p_holder:false,p_endless:false});
+  assert.equal(score.ok,true,JSON.stringify(score));
+ }finally{await db.close();}
+});

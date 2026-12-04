@@ -20,6 +20,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { WINTER_GROUND } from './winter-cave.js';
 import { ADVENTURER_BY_ID, MAPS, ENEMIES, WEAPONS, weaponModelPath, weaponLook, ARMOR_TIERS, gemItem, GEM_COLORS, GEAR, TUMBLE, PLAYER_BASE } from './content.js';
 import { createCharacterKit, armorSet, cloneActor, ownActorResource, disposeActor, mergeActorMeshes } from './character.js';
 import { NATIVE_PETS, petChoice } from './pets.js';
@@ -105,6 +106,7 @@ export async function createRenderer(canvas, onProgress = () => {}) {
   // ---- helpers ----------------------------------------------------------
   const field = { x0: 0, z0: 0, n: MAP_SIZE + 1, data: null }; // the whole world's ground, one vertex per unit
   function groundAt(x, z) {
+    if (curMap.id === 'winter-cave') return 0;
     const F = field;
     if (F.data) {
       const u = Math.max(0, Math.min(F.n - 1.001, x - F.x0)), v = Math.max(0, Math.min(F.n - 1.001, z - F.z0));
@@ -817,11 +819,59 @@ export async function createRenderer(canvas, onProgress = () => {}) {
     return b.keep;
   }
   // Build (or rebuild) the ground and every prop around a map's centre.
+  const winterScene = new THREE.Group(); winterScene.name = 'winter-cave'; scene.add(winterScene);
+  async function buildWinterScene() {
+    const { n, blocked } = WINTER_GROUND;
+    const image = await loadImg(new URL('./winter-cave-map.png', import.meta.url).href);
+    const map = new THREE.Texture(image);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.needsUpdate = true;
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(n, n).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map }));
+    floor.position.set(n / 2, 0, n / 2); floor.receiveShadow = true; winterScene.add(floor);
+    const rock = new THREE.DodecahedronGeometry(1);
+    const wall = new THREE.InstancedMesh(rock, new THREE.MeshLambertMaterial({ color: 0x4c719a }), n * n);
+    const ice = new THREE.InstancedMesh(rock, new THREE.MeshLambertMaterial({ color: 0x91d5ef, emissive: 0x245579 }), n * n);
+    const transform = new THREE.Object3D();
+    wall.count = ice.count = 0;
+    for (let z = 1; z < n - 1; z++) for (let x = 1; x < n - 1; x++) {
+      const i = z * n + x;
+      if (!blocked[i] || (blocked[i - 1] && blocked[i + 1] && blocked[i - n] && blocked[i + n])) continue;
+      const detail = (x * 293 ^ z * 89) % 17;
+      transform.position.set(x + 0.5, 1.1, z + 0.5);
+      transform.scale.set(0.74, 2.1 + detail / 19, 0.74);
+      transform.rotation.set(0, detail, 0);
+      transform.updateMatrix();
+      wall.setMatrixAt(wall.count++, transform.matrix);
+      if (detail % 4 !== 0) continue;
+      transform.position.y = 2.25;
+      transform.scale.set(0.43, 1.8 + detail / 10, 0.43);
+      transform.rotation.set(0.17, detail, 0.3);
+      transform.updateMatrix();
+      ice.setMatrixAt(ice.count++, transform.matrix);
+    }
+    for (const [x, z] of [[15.5, 50.5], [16.5, 48.5], [16.5, 46.5], [36.5, 46.5], [36.5, 48.5], [25.5, 13.5], [23.5, 16.5], [45.5, 24.5], [50.5, 23.5]]) {
+      transform.position.set(x, 0.12, z);
+      transform.scale.set(0.5, 0.56, 0.5);
+      transform.rotation.set(0.23, z, 0.56);
+      transform.updateMatrix();
+      ice.setMatrixAt(ice.count++, transform.matrix);
+    }
+    winterScene.add(wall, ice);
+  }
   async function loadMap(m, progress = () => {}) {
     curMap = m;
     scene.background.set(m.sky); scene.fog.color.set(m.fog); hemi.intensity = 1.9 * m.light; sun.intensity = 2.2 * m.light;
     water.visible = seabed.visible = !m.under; // no sea underground
     if (typeof applyTime === 'function' && settingsReady) applyTime();
+    const winter = m.id === 'winter-cave';
+    winterScene.visible = winter;
+    worldProps.visible = rugs.visible = areaFx.visible = entGroup.visible = !winter;
+    for (const meshes of Object.values(folMeshes)) for (const { im } of meshes) im.visible = !winter && (!settingsReady || settings.foliage);
+    if (winter) {
+      if (!winterScene.children.length) await buildWinterScene();
+      for (const piece of groundPieces) piece.visible = false;
+      return 0;
+    }
     const nodes = await parseNodes();
     if (!terrain) buildWorldGround();
     // underground: only the ground the area sits in is drawn (the overworld's sea floor around it would show otherwise)
@@ -909,7 +959,7 @@ export async function createRenderer(canvas, onProgress = () => {}) {
   const protos = {};
   // the rest-pose height to scale a model to, where its rest pose is not its walking height: the spiders crouch at rest and
   // stand up to walk, so they came out about 1.6x their live size (audit 3 Nov)
-  const DRAW_H = { spider: 0.47, jspider: 0.47, pspider: 0.47 };
+  const DRAW_H = { spider: 0.47, jspider: 0.47, pspider: 0.47, cavespider: 0.35 };
   const types = Object.keys(ENEMIES).filter((t) => ENEMIES[t].model); let loaded = 0;
   await Promise.all(types.map(async (t) => {
     try { protos[t] = await prepare(A('models/' + ENEMIES[t].model), DRAW_H[t] || ENEMIES[t].h, ENEMIES[t].mixamo ? null : (ENEMIES[t].walk || '')); } catch (e) { console.warn('model failed', t, e); }
@@ -1805,7 +1855,11 @@ export async function createRenderer(canvas, onProgress = () => {}) {
   const torch = new THREE.PointLight(0xffb060, 0, 16, 1.6); scene.add(torch);
   function applyTime() {
     const m = (curMap.world && skyMap) || curMap, t = settings.time, sky = new THREE.Color(m.sky);
-    if (m.under) { // underground: no sun or sky, lamplight and the torch you carry
+    if (m.id === 'winter-cave') {
+      sun.color.set(0xcfe8ff); sun.intensity = 1.6;
+      hemi.color.set(0xcce9ff); hemi.groundColor.set(0x34516f); hemi.intensity = 1.55;
+      SUN_OFF.set(-22, 40, 14); torch.intensity = 0;
+    } else if (m.under) { // underground: no sun or sky, lamplight and the torch you carry
       sun.color.set(0xffd9a8); sun.intensity = 0.9 * m.light; hemi.color.set(0xffe2b8); hemi.groundColor.set(0x2a2218); hemi.intensity = 1.2 * m.light; SUN_OFF.set(-22, 40, 14); torch.intensity = 30;
     } else if (t === 'dusk') {
       sky.lerp(new THREE.Color(0xe08a6a), 0.65); sun.color.set(0xffa860); sun.intensity = 1.9 * m.light; hemi.color.set(0xffc8a0); hemi.groundColor.set(0x4a3a50); hemi.intensity = 1.1 * m.light; SUN_OFF.set(-38, 22, 10); torch.intensity = 0;
@@ -1874,7 +1928,7 @@ export async function createRenderer(canvas, onProgress = () => {}) {
     const SM = { low: 1024, medium: 2048, high: 4096 }[settings.shadowq] || (settings.quality === 'high' ? 2048 : settings.quality === 'low' ? 1024 : 1536);
     if (sun.castShadow && sun.shadow.mapSize.x !== SM) { if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } sun.shadow.mapSize.set(SM, SM); Object.assign(sun.shadow.camera, { left: -34, right: 34, top: 34, bottom: -34, near: 1, far: 120 }); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.05; }
     bloom.enabled = !!settings.bloom; bokeh.enabled = !!settings.dof; gtao.enabled = !!settings.ao; grade.enabled = settings.grade !== false;
-    for (const ms of Object.values(folMeshes)) for (const m of ms) m.im.visible = !!settings.foliage;
+    for (const ms of Object.values(folMeshes)) for (const m of ms) m.im.visible = curMap.id !== 'winter-cave' && !!settings.foliage;
     roofsOff = settings.roofs === 'off'; roofHidden.clear(); roofHidden.add(-1);
     rainGroup.visible = rainOn();
     // water reflections: the sun's glints on the water and the sky in the puddles
@@ -1936,7 +1990,7 @@ export async function createRenderer(canvas, onProgress = () => {}) {
   const amb = new THREE.Points(ambGeo, ambMat); amb.frustumCulled = false; fxOnly(amb); scene.add(amb);
   const AMB = { leaves: { color: 0xc8b04a, size: 0.32, fall: 0.6, sway: 1.2, glow: false }, dust: { color: 0xf0d8a0, size: 0.18, fall: -0.05, sway: 1.8, glow: false },
     snow: { color: 0xffffff, size: 0.3, fall: 1.4, sway: 0.6, glow: false }, blizzard: { color: 0xffffff, size: 0.42, fall: 4.2, sway: 3.2, glow: false }, sandstorm: { color: 0xe0b878, size: 0.3, fall: 0.6, sway: 4.5, glow: false }, fireflies: { color: 0xd8ff7a, size: 0.42, fall: 0, sway: 0.8, glow: true } };
-  const AMB_BY_MAP = { greentown: 'leaves', tutorial: 'leaves', apache: 'dust', duel: 'dust', paya: 'snow', swamp: 'fireflies', graves: 'fireflies', goblins: 'leaves', world: 'leaves', oasis: 'dust' };
+  const AMB_BY_MAP = { greentown: 'leaves', tutorial: 'leaves', apache: 'dust', duel: 'dust', paya: 'snow', swamp: 'fireflies', graves: 'fireflies', goblins: 'leaves', world: 'leaves', oasis: 'dust', 'winter-cave': 'snow' };
   function ambientStep(dt, clock = time) {
     const kind = weatherNow === 'snowstorm' ? 'blizzard' : weatherNow === 'rainstorm' ? 'leaves' : weatherNow ? weatherNow : settings.time === 'night' && !curMap.under ? 'fireflies' : AMB_BY_MAP[curMap.id] || 'leaves', a = AMB[kind];
     if (amb.userData.kind !== kind) { amb.userData.kind = kind; ambMat.color.set(a.color); if (a.glow) ambMat.color.multiplyScalar(2); ambMat.size = a.size; ambMat.blending = a.glow ? THREE.AdditiveBlending : THREE.NormalBlending; ambMat.toneMapped = !a.glow; ambMat.needsUpdate = true; }

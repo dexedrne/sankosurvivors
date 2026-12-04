@@ -10,7 +10,7 @@ const source=readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
 function setup(send=async()=>({ok:true}),code=source) {
  const start=code.indexOf('async function continueAfterScore('),end=code.indexOf('function toMenu()',start);assert.ok(start>=0&&end>start,'actual continuation controller exists');
  const sim=createSim({pace:2});sim.over='win';sim.players[0].hp=17;
- const elements=new Map(),el=id=>{if(!elements.has(id))elements.set(id,{disabled:false,textContent:'',classList:{add(){},remove(){},toggle(){}},focus(){}});return elements.get(id);};
+ const elements=new Map(),el=id=>{if(!elements.has(id))elements.set(id,{disabled:false,textContent:'',classList:{add(){},remove(){},toggle(){},contains(){return false;}},focus(){}});return elements.get(id);};
  const ctx={sim,casualRun:{sim,baseline:captureRewardBaseline(sim,{loot:[]}),normalCommitted:true,normalResult:{},endlessTicket:'child',phase:'normal-end'},mode:'end',PLAYER:'p1',runTicket:'normal',canContinueCasual,continueCasual,$:el,keys:new Set(['w']),clearTouch(){ctx.cleared=true;},pendingUse:2,slowmo:1,acc:1,shownPending:true,rewardWasShown:false,waitingForMove:false,audio:{duck(){}},submitScore:send,runBest:null,passedBest:true,profileBest:x=>x,getBests:()=>({}),bestKey:()=>'',showLevelUp(){ctx.openedChoice=true;},resumeAfterReward(){ctx.waited=true;},navFocus(){},banner(){},lastRun:null};
  vm.createContext(ctx);vm.runInContext(code.slice(start,end),ctx);return ctx;
 }

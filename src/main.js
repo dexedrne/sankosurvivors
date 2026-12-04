@@ -14,8 +14,9 @@ import { createCoopClient } from './coop-client.js';
 import { predictedView } from './coop-view.js';
 import { createCoopReviveUi } from './coop-revive-ui.js';
 import { groundHash } from './ground-pack.js';
+import { WINTER_GROUND } from './winter-cave.js';
 import { VARIANTS, TRIAL_BOSSES, BOSS_KIT, RAID_DURATION, WISE_OLD_MAN } from './game-modes.js';
-import { RunRecorder, RANKED, pauseRemaining, rankedPoints, kpm, kpmMicro, kpmWeek, prizePlaces as racePlaces, placeable, raceForWeek, entryRacesOf, rankedMerchantFor } from './ranked.js';
+import { RunRecorder, RANKED, pauseRemaining, rankedPoints, rankedSim, kpm, kpmMicro, kpmWeek, prizePlaces as racePlaces, placeable, raceForWeek, entryRacesOf, rankedMerchantFor } from './ranked.js';
 import { rankedStep, rankedChoice, rankedShop, resumeRankedAsync } from './ranked-play.js';
 import { RANKED_RECEIPTS } from './ranked-receipts.js';
 import { clockPolicy } from './ranked-clock.js';
@@ -187,17 +188,19 @@ function buildAdventurers() {
   const bonus = Object.entries(a.bonus).map(([k, v]) => ({ speed: `+${Math.round(v * 100)}% speed`, armor: `+${v} armor`, magnet: `+${Math.round(v * 100)}% pickup range`, growth: `+${Math.round(v * 100)}% experience`, hp: `+${v} HP`, dmg: `+${Math.round(v * 100)}% damage`, haste: `-${Math.round(v * 100)}% cooldowns` }[k])).join(', ');
   $('ainfo').innerHTML = `<b>${a.name}</b> · starts with ${weaponTitle(a.weapon, 1)}<br>${a.blurb} <span style="opacity:.75">(${bonus})</span>`;
 }
+const winterMap = new Image();
+winterMap.src = new URL('./winter-cave-map.png', import.meta.url).href;
 function buildMaps() {
   const cl = clearedMaps(), mapImage = asset('world/world-map-full.webp');
   $('mpick').innerHTML = MAPS.map((m, i) => {
-    const open = unlockedMap(i), px = 1.2;
-    const bg = m.world ? `background-image:url(${mapImage});background-size:cover;background-position:center` : `background-image:url(${mapImage});background-size:${512 * px}px;background-position:${-(m.cx * px - 45)}px ${-(m.cz * px - 26)}px`;
-    return `<div class="mopt${m.id === selMap ? ' sel' : ''}${open ? '' : ' locked'}" data-id="${m.id}"><div class="thumb" style="${bg}"><img hidden alt="" src="${mapImage}">${open ? '' : '🔒'}${cl.has(m.id) ? '<i>✔</i>' : ''}</div>${m.name}</div>`;
+    const open = unlockedMap(i), px = 1.2, winter = m.id === 'winter-cave';
+    const bg = winter ? `background-image:url(${winterMap.src});background-size:cover;background-position:center` : m.world ? `background-image:url(${mapImage});background-size:cover;background-position:center` : `background-image:url(${mapImage});background-size:${512 * px}px;background-position:${-(m.cx * px - 45)}px ${-(m.cz * px - 26)}px`;
+    return `<div class="mopt${m.id === selMap ? ' sel' : ''}${open ? '' : ' locked'}" data-id="${m.id}"><div class="thumb" style="${bg}">${winter ? '' : `<img hidden alt="" src="${mapImage}">`}${open ? '' : '🔒'}${cl.has(m.id) ? '<i>✔</i>' : ''}</div>${m.name}</div>`;
   }).join('');
   for (const el of $('mpick').children) {
     // Decorative loaders let the existing image fallback recover CSS thumbnail backgrounds.
     const image = el.querySelector('img');
-    image.onload = () => { el.querySelector('.thumb').style.backgroundImage = `url("${image.currentSrc || image.src}")`; };
+    if (image) image.onload = () => { el.querySelector('.thumb').style.backgroundImage = `url("${image.currentSrc || image.src}")`; };
     el.onclick = () => {
       if (el.classList.contains('locked')) { const m = MAP_BY_ID[el.dataset.id]; $('mapinfo').textContent = m.after ? `Clear ${MAP_BY_ID[m.after].name} to unlock this one.` : 'Clear the map before it to unlock this one.'; return; }
       pickMap(el.dataset.id);
@@ -218,12 +221,13 @@ async function pickMap(id, remember = true) {
   if (mapLoading || coopLoading && remember) return; selMap = id; if (remember) save('sq-map', id); window.__idleSim = null;
   const map = MAP_BY_ID[id];
   playTitleMusic();
-  if (loadedMapId !== id) {
-    mapLoading = true; $('start').disabled = true; $('loadtext').textContent = `Loading ${map.name}…`;
-    try { await renderer.loadMap(map); loadedMapId = id; renderer.reset(); } finally { mapLoading = false; $('start').disabled = false; $('loadtext').textContent = ''; }
-  }
+  if (loadedMapId !== id) await loadRunMap(map);
   buildMaps(); showBest(); updateModePicker(); $('tagline').textContent = `${map.name}: ${map.blurb}`; window.__idleSim = null;
   return refreshPendingTitleProgress();
+}
+async function loadRunMap(map) {
+  mapLoading = true; $('start').disabled = true; $('loadtext').textContent = `Loading ${map.name}…`;
+  try { await renderer.loadMap(map); loadedMapId = map.id; renderer.reset(); } finally { mapLoading = false; $('start').disabled = false; $('loadtext').textContent = ''; }
 }
 const MODE_INFO = {
   normal: 'Campaign maps, gear and permanent progress.',
@@ -486,6 +490,9 @@ function renderRanked() {
   renderRankedFrom();
 }
 function rankedTime() {
+  const canPractice = !!practiceWeek();
+  if (!$('ranked').classList.contains('hidden')) $('rankedpractice').disabled = !canPractice || rankedBusy || rankedUnfinished();
+  if (canPractice) $('rankedbtn').classList.remove('hidden');
   if (!rankedWeek) return;
   const now = Date.now() + rankedWeekOffset, policy = clockPolicy(rankedWeek.week, now);
   const left = Math.max(0, Math.ceil(policy.remainingMs / 1000));
@@ -498,6 +505,21 @@ function rankedTime() {
   if (!left && !rankedRefreshing && !rankedPlaying() && !rankedBusy && !buyBusy && !walletConnecting && !walletRequests && !walletModalOpen()) refreshRanked();
 }
 setInterval(rankedTime, 1000);
+function practiceWeek() {
+  const week = rankedWeek?.week, mapId = rankedWeek?.map;
+  if (!Number.isSafeInteger(week) || week < 0 || !Object.hasOwn(MAP_BY_ID, mapId)) return null;
+  if (!clockPolicy(week, Date.now() + rankedWeekOffset).remainingMs) return null;
+  return { week, mapId, mode: rankedMode };
+}
+$('rankedpractice').onclick = () => {
+  const rules = practiceWeek();
+  if (!rules || mode !== 'title' || mapLoading || !renderer || rankedUnfinished()) return;
+  return rankedAction(async () => {
+    rankedMessage('Loading this week’s map…');
+    await startRun(null, { ...rules, adv: $('rankedadv').value });
+    rankedMessage('');
+  });
+};
 async function refreshRanked() {
   if (rankedRefreshing) return;
   rankedRefreshing = true;
@@ -1358,7 +1380,7 @@ $('lbname').value = load('sq-name', '');
 async function submitScore(target = lastRun) {
   // DOM click events are not result objects; every request owns its captured result.
   if (!target || target.type === 'click') target = lastRun;
-  if (!target || target.coop || target.variant) return { ok: false };
+  if (!target || target.coop || target.variant || target.practice) return { ok: false };
   if (target.sent) return { ok: true };
   const name = target.name || $('lbname').value.trim().slice(0, 16);
   if (!name) { $('lbmsg').textContent = 'Type a name first.'; return { ok: false }; }
@@ -1968,7 +1990,7 @@ function syncCoopRun(inp, edges) {
   $('coopwait').classList.toggle('hidden', !run.held && !waiting && mode !== 'pause');
 }
 // ---- solo and ranked startup ---------------------------------------------------------------------------------------
-async function startRun(live = null) {
+async function startRun(live = null, practice = null) {
   if (coop || mode === 'coop' || runStarting || coopLoading || mode === 'recovery') return;
   if (!live?.run && (rankedUnfinished() || rankedPlaying())) { openRanked(); return; }
   const isRanked = !!live?.run;
@@ -1983,13 +2005,16 @@ async function startRun(live = null) {
     runTicket = null; casualRun = null;
     preloadIcons([...Object.keys(WEAPONS).map((w) => weaponItem(w, 1)), ...Object.keys(PASSIVES).map((k) => passiveItem(k, 1))]);
     if (mapLoading) return;
-    const map = MAP_BY_ID[isRanked ? live.map : selMap];
-    if (loadedMapId !== map.id) await pickMap(map.id);
+    const map = MAP_BY_ID[isRanked ? live.map : practice?.mapId ?? selMap];
+    if (loadedMapId !== map.id) {
+      if (practice) await loadRunMap(map);
+      else await pickMap(map.id);
+    }
     if (mode === 'recovery') return;
     audio.music(map.music); audio.init().catch(() => {});
     const seed = Number(params.get('seed')) || (Math.random() * 1e9) | 0;
     const adv = runAdv(), forced = selVariant !== 'wizard' && adv.id !== selAdv;
-    const gear = isRanked || forced ? {} : getGear();
+    const gear = isRanked || practice || forced ? {} : getGear();
     await renderer.preloadGear(Object.values(gear));
     if (mode === 'recovery') return;
     if (isRanked) {
@@ -2000,24 +2025,28 @@ async function startRun(live = null) {
       rankedClock = live.clockVersion === 1 ? new RankedClock({run:live.run,request:body=>rankedApi(BASE,'clock',body)}) : null;
       persistRanked();
       $('updatebtn').classList.add('hidden'); $('rankedupdate').classList.add('hidden'); renderer.setAura(false);
+    } else if (practice) {
+      sim = rankedSim({ ...practice, seed, ground: runGround() });
+      sim.practice = practice;
+      renderer.setAura(false);
     } else sim = createSim({ seed, map, variant: selVariant, trialBoss, hard: hardOn, endless: endlessOn, meta: getSkills(), ground: runGround(), players: [{ id: PLAYER, name: 'You', adv: adv.id, weapon: params.get('weapon') || adv.weapon, gear, gearLv: forced ? {} : getGearLv() }] });
-    if (!isRanked) { casualRun = { sim, baseline: null, normalCommitted: false, phase: 'playing' }; startStatsSession(casualRun); }
+    if (!isRanked && !practice) { casualRun = { sim, baseline: null, normalCommitted: false, phase: 'playing' }; startStatsSession(casualRun); }
     renderer.reset(); renderer.setZoom(1); renderer.setShift(0); renderer.setYaw(0); acc = 0; selCard = 0; slotCache.b = null;
     for (const id of ['title', 'end', 'pause', 'levelup', 'casket', 'skills', 'gear', 'quests', 'settings', 'updates', 'board', 'bug', 'tip', 'dmt', 'ranked', 'guide', 'pets', 'more', 'upgrades', 'modemenu']) $(id).classList.add('hidden');
     $('cooppause').classList.add('hidden'); $('coopwait').classList.add('hidden');
     $('hud').classList.remove('hidden'); mode = 'play'; shownPending = false;
     waitingForMove = rewardWasShown = false; $('movehint').classList.add('hidden'); clearTouch();
-    $('quit').disabled = isRanked; $('quit').textContent = isRanked ? 'Ranked runs can be paused' : 'Quit run'; pendingUse = null; slowmo = 0; if (isRanked) keys.clear();
+    $('quit').disabled = isRanked; $('quit').textContent = isRanked ? 'Ranked runs can be paused' : 'Quit run'; pendingUse = null; slowmo = 0; if (isRanked || practice) keys.clear();
     if (isRanked && enforceRankedDeadline()) return;
     if (isRanked) syncRankedClock();
     if (isRanked && sim.pending[PLAYER]) showLevelUp();
-    runBest = isRanked || sim.variant ? null : profileBest(getBests()[bestKey(sim)]); passedBest = false; chase = null;
+    runBest = isRanked || practice || sim.variant ? null : profileBest(getBests()[bestKey(sim)]); passedBest = false; chase = null;
     if (isRanked && rankedWeek) { // the board as it stood when you entered, without your own wallet's run
       const race = raceOf(rankedWeek, liveRace(live).mode), me = (walletNow() && walletNow().address || '').toLowerCase();
       chase = { combined: kpmWeek(liveRace(live).week), rows: ((race && race.rows) || []).filter((r) => String(r.wallet || '').toLowerCase() !== me).map((r) => ({ t: Number(r.t) || 0, kills: Number(r.kills) || 0 })), kp: kpmWeek(liveRace(live).week) };
     }
     const goalText = isRanked && sim.endless ? `: endless, scored by ${kpmWeek(liveRace(live).week) ? 'kills + seconds survived' : 'time survived'}. The hunt is over at ${fmtT(sim.endAt)}` : !isRanked && endlessOn ? '' : `: last ${Math.floor(map.length / 60)}:00 or slay ${slayName(map, map.finalBoss)}`;
-    banner(sim.variant ? VARIANTS[sim.variant].name : `${isRanked ? `Ranked ·${sim.hard ? ' Hard ·' : ''}` : endlessOn ? 'Endless' : 'Survive'} ${map.name}${!isRanked && hardOn ? ' (hard)' : ''}${goalText}`, 4500);
+    banner(practice ? `Ranked practice · ${map.name}` : sim.variant ? VARIANTS[sim.variant].name : `${isRanked ? `Ranked ·${sim.hard ? ' Hard ·' : ''}` : endlessOn ? 'Endless' : 'Survive'} ${map.name}${!isRanked && hardOn ? ' (hard)' : ''}${goalText}`, 4500);
   } finally { runStarting = false; }
 }
 let bannerT = 0;
@@ -2029,7 +2058,7 @@ function runCoinOptions(s) {
   return { player: p, multiplier: playerStats(p).coinBonus * (s.hard ? 1.25 : 1) * (savedPass() ? 1 + DMT_COIN_BONUS : 1), baseline: s.endless && casualRun?.sim === s ? casualRun.baseline || null : null };
 }
 function runCoins(s, won = false) { return phaseCoins(s, { ...runCoinOptions(s), won }); }
-const spendableRunCoins = s => s.rankedMerchant ? phaseCoins(s) : runCoins(s);
+const spendableRunCoins = s => s.rankedMerchant || s.practice ? phaseCoins(s) : runCoins(s);
 
 function cardImage(path) {
   if (cardImages.has(path)) return cardImages.get(path);
@@ -2118,6 +2147,34 @@ function endRun() {
   const won = sim.over === 'win';
   const p = sim.coop ? sim.players.find(p => p.id === PLAYER) : sim.players[0];
   lastRun = { map: sim.map.id, t: Math.floor(sim.t), kills: sim.kills, level: sim.level, adv: p.adv, won, hard: !!sim.hard, endless: !!sim.endless, v: LATEST, sent: !!sim.coop, ticket: sim.coop ? null : runTicket, coop: !!sim.coop };
+  // Ranked practice result
+  if (sim.practice) {
+    const result = lastRun;
+    result.practice = sim.practice; result.sent = true; result.ticket = null;
+    const outcome = sim.over === 'time' ? 'Time up' : sim.over === 'quit' ? 'Run ended' : 'You fell';
+    $('endtitle').textContent = `Ranked practice · ${sim.map.name} · ${outcome}`;
+    $('endtext').textContent = `Survived ${fmtT(sim.t)} · level ${sim.level} · ${sim.kills} monsters slain · ${rankedPoints(sim.kills, sim.t).toLocaleString()} points`;
+    $('endcoins').textContent = 'Practice scores are private. No rewards saved.';
+    const sources = { contact: 'Enemy contact', 'boss-contact': 'Boss contact', slam: 'Boss slam', volley: 'Enemy projectiles', meteor: 'Meteors' };
+    const damage = Object.entries(sim.hurtBy).sort((a, b) => b[1] - a[1]).map(([id, value]) => `${sources[id] || id} ${Math.round(value).toLocaleString()}`);
+    $('practicerecap').textContent = damage.length ? `Damage taken · ${damage.join(' · ')}` : '';
+    for (const id of ['enddmg', 'endloot', 'rankedresult', 'continuemsg']) $(id).textContent = '';
+    for (const id of ['endlb', 'rankedretry', 'continueendless', 'continueunconfirmed', 'sharex']) $(id).classList.add('hidden');
+    $('lbsubmit').disabled = true;
+    $('again').textContent = 'Retry practice';
+    $('endbuild').before($('again')); $('endbuild').open = false;
+    try { finishedBuilds.set(result, captureRunBuild(sim, p, { name: p.name, version: LATEST })); }
+    catch { finishedBuilds.set(result, null); }
+    renderEndBuild(result);
+    $('end').classList.add('practice-end'); $('end').classList.remove('hidden');
+    return;
+  }
+  if ($('end').classList.contains('practice-end')) {
+    $('end').classList.remove('practice-end');
+    $('practicerecap').textContent = '';
+    $('sharex').before($('again')); $('sharex').classList.remove('hidden'); $('endbuild').open = true;
+  }
+  // End Ranked practice result.
   try { finishedBuilds.set(lastRun, captureRunBuild(sim, p, { name: rankedRun?.name || $('lbname')?.value || p.name, ranked: !!rankedRun, version: LATEST })); }
   catch { finishedBuilds.set(lastRun, null); } // display failures must never prevent saving or submitting a run
   if (sim.variant) { lastRun.variant = sim.variant; lastRun.sent = true; lastRun.ticket = null; }
@@ -2227,6 +2284,7 @@ $('continueendless').onclick = () => continueAfterScore();
 $('continueunconfirmed').onclick = () => continueAfterScore(true);
 function toMenu() {
   if (rankedPlaying()) return;
+  const restorePracticeMap = sim?.practice && loadedMapId !== selMap;
   coopReviveUi.clear();
   resetQuitConfirm();
   if (coop) { const c = coop; coop = null; c.close(); selMap = coopHomeMap || selMap; coopResult = null; }
@@ -2241,6 +2299,7 @@ function toMenu() {
   for (const id of ['end', 'pause', 'levelup', 'casket', 'hud']) $(id).classList.add('hidden');
   $('hud').classList.add('hidden'); $('title').classList.remove('hidden'); renderer.reset(); renderer.setZoom(0.45); renderer.setShift(2.4);
   buildAdventurers(); buildMaps(); showBest(); refreshPendingTitleProgress(); updateModePicker();
+  if (restorePracticeMap) pickMap(selMap, false).catch(() => banner('Could not restore the selected map.', 3000));
 }
 
 // ---- input ------------------------------------------------------------------------------------------------------------------
@@ -2281,7 +2340,9 @@ addEventListener('keydown', (e) => {
   if (mode === 'play') { const slot = itemKeyControls.slot(e); if (slot >= 0) { pendingUse = slot; e.preventDefault(); } }
   if (mode === 'play' && k === ' ') { hop(); e.preventDefault(); }
   if (k === 'escape' && !navBack() && mode === 'play') pause(true);
-  if ((k === 'enter' || k === ' ') && (mode === 'title' && !$('start').disabled || mode === 'end' && endKeyOpen(endShownAt, performance.now(), e.repeat)) && MENU_SCREENS.every((id) => $(id).classList.contains('hidden'))) startRun();
+  if ((k === 'enter' || k === ' ') && (mode === 'title' && !$('start').disabled || mode === 'end' && endKeyOpen(endShownAt, performance.now(), e.repeat)) && MENU_SCREENS.every((id) => $(id).classList.contains('hidden'))) {
+    if (mode === 'end' && lastRun?.practice) $('again').click(); else startRun();
+  }
 });
 addEventListener('keyup', (e) => { keys.delete(e.key.toLowerCase()); coopReviveUi.keyUp(e.key); });
 addEventListener('blur', () => { coopReviveUi.clear(); keys.clear(); clearTouch(); pendingUse = null; padId = null; if (mode === 'play' && (document.hidden || !keepPlayingUnfocused())) pause(true); });
@@ -2327,10 +2388,12 @@ function confirmQuit() {
   const target = quitTarget; resetQuitConfirm();
   if (!target || mode !== 'pause' || !sim || sim.over || rankedPlaying() || sim !== target.sim || coop !== target.coop) return;
   if (coop) { coop.close(); return; }
-  pause(false); sim.over = 'dead';
+  pause(false); sim.over = sim.practice ? 'quit' : 'dead';
 }
 function pause(on) { resetQuitConfirm(); coopReviveUi.clear(); clearTouch(); if (on) coop?.run?.resetInput(); pendingUse = null; audio.duck(on); if (!on) audio.init().catch(() => {}); mode = on ? 'pause' : 'play'; $('pause').classList.toggle('hidden', !on); if (on) refreshPauseBuild(true); if (rankedRun) updateRankedPause(); }
-$('start').onclick = startRun; $('again').onclick = () => { if (lastRun?.coop) { toMenu(); openCoop(); } else if (lastRun && lastRun.ranked) { toMenu(); openRanked(); } else startRun(); }; $('resume').onclick = () => pause(false); $('tomenu').onclick = toMenu;
+$('start').onclick = startRun; $('again').onclick = () => { if (lastRun?.coop) { toMenu(); openCoop(); } else if (lastRun && lastRun.ranked) { toMenu(); openRanked(); } else if (lastRun?.practice) {
+  if (mode === 'end' && endInputOpen(endShownAt, performance.now())) startRun(null, lastRun.practice).catch(() => { $('endcoins').textContent = 'Could not start practice. Try again.'; });
+} else startRun(); }; $('resume').onclick = () => pause(false); $('tomenu').onclick = toMenu;
 $('quit').onclick = requestQuit;
 $('quitcancel').onclick = cancelQuit;
 $('quitconfirmbtn').onclick = confirmQuit;
@@ -2687,13 +2750,14 @@ function openMerchant() {
   if (mode !== 'play' || !sim || sim.pending[PLAYER] || !merchantNear(sim, PLAYER)) return false;
   merchantVisit = { sim, id: sim.merchant.id };
   $('merchantkit').open = false;
-  $('merchantpause').hidden = !sim.rankedMerchant;
-  $('merchantpause').classList.toggle('rankedpause', !!sim.rankedMerchant);
+  const recorded = sim.rankedMerchant && !sim.practice;
+  $('merchantpause').hidden = !recorded;
+  $('merchantpause').classList.toggle('rankedpause', !!recorded);
   clearTouch(); keys.clear(); pendingUse = null; setMapPeek(false); audio.duck(true);
   rewardWasShown = true;
   mode = 'merchant'; $('tradebtn').classList.add('hidden'); $('merchantstatus').textContent = '';
   renderMerchant(); $('merchant').classList.remove('hidden');
-  if (sim.rankedMerchant) { syncRankedClock(); updateRankedPause(); }
+  if (recorded) { syncRankedClock(); updateRankedPause(); }
   navFocus($('merchantkit').querySelector('summary'));
   return true;
 }
@@ -2705,29 +2769,31 @@ function closeMerchant() {
 }
 function buyMerchantOffer(index) {
   if (mode !== 'merchant' || !merchantVisit || merchantVisit.sim !== sim || merchantVisit.id !== sim?.merchant?.id) return false;
-  if (sim.rankedMerchant && (!rankedRec || enforceRankedDeadline())) return false;
-  const bought = sim.rankedMerchant
+  const recorded = sim.rankedMerchant && !sim.practice;
+  if (recorded && (!rankedRec || enforceRankedDeadline())) return false;
+  const bought = recorded
     ? rankedShop(sim, rankedRec, `m:${sim.tick}:${merchantVisit.id}:buy:${index}`)
-    : buyMerchant(sim, PLAYER, merchantVisit.id, index, runCoinOptions(sim));
+    : buyMerchant(sim, PLAYER, merchantVisit.id, index, sim.rankedMerchant ? undefined : runCoinOptions(sim));
   if (!bought) {
     $('merchantstatus').textContent = 'Offer unavailable. Check your run GP and try another item.'; renderMerchant(); return false;
   }
-  if (sim.rankedMerchant) persistRanked();
+  if (recorded) persistRanked();
   closeMerchant(); return true;
 }
 function serviceMerchantItem(service, item, quotedPrice) {
   if (!item || mode !== 'merchant' || !merchantVisit || merchantVisit.sim !== sim || merchantVisit.id !== sim?.merchant?.id) return false;
   if (service === 'remove' && !confirm(translateText('Remove this item and lose its upgrades for this run?', document.documentElement.lang))) return false;
-  if (sim.rankedMerchant && (!rankedRec || enforceRankedDeadline())) return false;
-  const changed = sim.rankedMerchant
+  const recorded = sim.rankedMerchant && !sim.practice;
+  if (recorded && (!rankedRec || enforceRankedDeadline())) return false;
+  const changed = recorded
     ? rankedShop(sim, rankedRec, `m:${sim.tick}:${merchantVisit.id}:${service}:${item.kind}:${item.id}:${item.level}:${quotedPrice}`)
-    : changeMerchantLoadout(sim, PLAYER, merchantVisit.id, service, item.kind, item.id, item.level, quotedPrice, runCoinOptions(sim));
+    : changeMerchantLoadout(sim, PLAYER, merchantVisit.id, service, item.kind, item.id, item.level, quotedPrice, sim.rankedMerchant ? undefined : runCoinOptions(sim));
   if (!changed) {
     $('merchantstatus').textContent = 'Service unavailable. Check your run GP and try another item.';
     renderMerchant();
     return false;
   }
-  if (sim.rankedMerchant) persistRanked();
+  if (recorded) persistRanked();
   $('merchantstatus').textContent = service === 'remove' ? 'Item removed. Slot freed.' : 'Upgrade purchased.';
   renderMerchant();
   navFocus($('merchantkit').querySelector('summary'));
@@ -2853,7 +2919,8 @@ function updateHud(view) {
   updatePsalmHud();
   updateCheeseHud();
   updateReviveHud();
-  $('modeprogress').classList.toggle('hidden', !sim.variant);
+  $('modeprogress').classList.toggle('hidden', !sim.variant && !sim.practice);
+  if (sim.practice && $('modeprogress').textContent !== 'Ranked practice') $('modeprogress').textContent = 'Ranked practice';
   if (sim.variant) $('modeprogress').innerHTML = `<span>${VARIANTS[sim.variant].name}</span>` + (sim.variant === 'wizard' ? '' : sim.wave != null ? ` · <span>Wave</span> ${sim.wave}${sim.nextWave ? ` · <span>Next wave</span> ${fmtT(Math.max(0, sim.nextWave - sim.t))}` : ''}` : ` · <span>${ENEMIES[sim.trialBoss].name}</span>`);
   updateDamageHud();
   $('hpfill').style.width = Math.min(100, Math.max(0, (me.hp / me.mhp) * 100)) + '%';
@@ -3038,10 +3105,13 @@ function drawMinimap(view) {
   const yaw = renderer.getYaw();
   mmx.save(); mmx.clearRect(0, 0, W, W);
   mmx.beginPath(); mmx.arc(R, R, R - 2, 0, Math.PI * 2); mmx.clip();
-  mmx.fillStyle = '#244f78'; mmx.fillRect(0, 0, W, W);
+  mmx.fillStyle = sim.map.id === 'winter-cave' ? '#142b3c' : '#244f78'; mmx.fillRect(0, 0, W, W);
   mmx.translate(R, R); mmx.rotate(yaw); mmx.imageSmoothingEnabled = false;
   const span = (R / PX) * 1.5; // world units drawn around you (the corners show when turned)
-  if (mmImg.complete && mmImg.naturalWidth > 0) mmx.drawImage(mmImg, (me.x - span) * 4, (me.z - span) * 4, span * 8, span * 8, -span * PX, -span * PX, span * 2 * PX, span * 2 * PX);
+  if (sim.map.id === 'winter-cave') {
+    const n = WINTER_GROUND.n;
+    if (winterMap.naturalWidth) mmx.drawImage(winterMap, -me.x * PX, -me.z * PX, n * PX, n * PX);
+  } else if (mmImg.complete && mmImg.naturalWidth > 0) mmx.drawImage(mmImg, (me.x - span) * 4, (me.z - span) * 4, span * 8, span * 8, -span * PX, -span * PX, span * 2 * PX, span * 2 * PX);
   const dot = (x, z, r, c) => { mmx.fillStyle = c; mmx.beginPath(); mmx.arc((x - me.x) * PX, (z - me.z) * PX, r, 0, Math.PI * 2); mmx.fill(); };
   // the edge of this map's arena
   if (sim.map.r < 500) { mmx.strokeStyle = 'rgba(255,240,192,0.5)'; mmx.lineWidth = 1.5; mmx.beginPath(); mmx.arc((sim.map.cx - me.x) * PX, (sim.map.cz - me.z) * PX, sim.map.r * PX, 0, Math.PI * 2); mmx.stroke(); }
@@ -3105,7 +3175,7 @@ function loop(ts) {
     const elapsed = (ts - lastMenuDrawn) / 1000; lastMenuDrawn = ts; petViewer.draw(elapsed); return;
   }
   if (mode === 'title' || mode === 'end') {
-    if (edges.a && mode === 'title' && !$('start').disabled && navScreen()?.id === 'title') startRun(); else if (edges.a && mode === 'end' && navScreen()?.id === 'end') startRun();
+    if (edges.a && mode === 'title' && !$('start').disabled && navScreen()?.id === 'title') startRun(); else if (edges.a && mode === 'end' && navScreen()?.id === 'end') { if (lastRun?.practice) $('again').click(); else startRun(); }
     if (!sim) { // title backdrop: the chosen adventurer standing in the chosen map
       if (ts - lastMenuDrawn >= 1000 / 60 - 0.1) {
         const titleDt = Number.isFinite(lastMenuDrawn) ? Math.min(0.1, (ts - lastMenuDrawn) / 1000) : 1 / 60;
@@ -3145,6 +3215,7 @@ function loop(ts) {
     let n = 0;
     if (edges.lb) pendingUse = 0; if (edges.rb) pendingUse = 1; if (edges.x) pendingUse = 2; if (edges.y) pendingUse = 3;
     while (acc >= TICK && n++ < 4) {
+      if (sim.practice && (sim.pending[PLAYER] || sim.over)) { acc = 0; break; }
       if (rankedRec) {
         if (sim.pending[PLAYER] || sim.over) { acc = 0; break; }
         rankedStep(sim, rankedRec, inp.mx, inp.mz, pendingUse);
@@ -3157,14 +3228,14 @@ function loop(ts) {
   } else if (mode === 'levelup') {
     if (edges.left) { moveCard(-1); } if (edges.right) { moveCard(1); } if (edges.b) toggleBanish(); else if (edges.a) pick(selCard);
     const before = sim.pending[PLAYER];
-    if (mode === 'levelup' && !rankedRec && sim.pending[PLAYER]) step(sim, {}, dt); // ranked choices wait for the player
+    if (mode === 'levelup' && !rankedRec && !sim.practice && sim.pending[PLAYER]) step(sim, {}, dt); // ranked choices wait for the player
     if (shownPending && (!sim.pending[PLAYER] || sim.pending[PLAYER].casket)) { shownPending = false; audio.duck(false); mode = 'play'; $('levelup').classList.add('hidden'); resumeAfterReward(); } // (a casket card shows next)
     else if (shownPending && sim.pending[PLAYER] !== before) showLevelUp();
   } else if (mode === 'casket') {
     // controller: A wears, B high alches; the stick or d-pad moves the highlight
     if (edges.left || edges.up) { selCard = 0; markCasket(); } if (edges.right || edges.down) { selCard = 1; markCasket(); }
     if (edges.a) pickCasket(0); else if (edges.b) pickCasket(1);
-    if (mode === 'casket' && !rankedRec && sim.pending[PLAYER]) { const before = sim.pending[PLAYER]; step(sim, {}, dt); if (sim.pending[PLAYER] !== before) afterCasket(); } // the timer picks the recommended choice
+    if (mode === 'casket' && !rankedRec && !sim.practice && sim.pending[PLAYER]) { const before = sim.pending[PLAYER]; step(sim, {}, dt); if (sim.pending[PLAYER] !== before) afterCasket(); } // the timer picks the recommended choice
   } else if (mode === 'pause') {
     if (edges.start) pause(false);
     if (mode === 'pause' && ts - lastMenuDrawn < 1000 / 30 - 0.1) return;

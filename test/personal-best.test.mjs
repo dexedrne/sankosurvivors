@@ -8,7 +8,8 @@ import {prepareRunRewards} from '../src/run-rewards.js';
 import {saveRunProgress} from '../src/progress-import.js';
 const J=JSON.stringify;
 const source=readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
-const perMap=source.slice(source.indexOf('  let bestNote ='),source.indexOf("  $('endtext').textContent"));
+const bestNoteStart=source.indexOf('  let bestNote =');
+const perMap=source.slice(bestNoteStart,source.indexOf("  $('endtext').textContent",bestNoteStart));
 const fmtT=t=>`${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`;
 function finish(prev,candidate){
   const values=new Map([['sq-best',J(prev)],['sq-bests',J({'greentown:n:r':prev})]]);
